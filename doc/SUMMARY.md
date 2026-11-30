@@ -1,6 +1,7 @@
 # Table of contents
 
-* [🔰 rôles](README.md)
+* [📃 Présentation](README.md)
+* [🔰 rôles](<README (1).md>)
   * [👺 Les monstres](roles/les-monstres/README.md)
     * [Limule](roles/les-monstres/limule.md)
     * [Veldra](roles/les-monstres/veldra.md)
@@ -30,5 +31,9 @@
   * [👿 Les solitaires](roles/les-solitaires/README.md)
     * [Shizue](roles/les-solitaires/shizue.md)
     * [Charybde](roles/les-solitaires/charybde.md)
-* [Spécificités](specificites/README.md)
-  * [Hypoctée liquide](specificites/hypoctee-liquide.md)
+* [⚙️ Particularités](particularites/README.md)
+  * [🌊 Le mana](particularites/le-mana/README.md)
+    * [〰️ Le mana sombre](particularites/le-mana/le-mana-sombre.md)
+  * [🔮 Items customs](particularites/items-customs/README.md)
+    * [❤️ Hypoctée liquide](particularites/items-customs/hypoctee-liquide.md)
+* [📎 Pack de ressource](pack-de-ressource.md)
