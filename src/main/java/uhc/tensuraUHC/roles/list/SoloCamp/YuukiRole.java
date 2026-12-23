@@ -138,7 +138,7 @@ public class YuukiRole extends Role {
     }
 
     @Override
-    public void FakeRoleMessage(Player sender) {
+    public void MessageAfterRole(Player sender) {
         sender.sendMessage("Votre role de façade : " + ChatColor.GOLD + getFakeRoleName());
     }
 }

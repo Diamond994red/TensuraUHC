@@ -14,6 +14,7 @@ import org.bukkit.scoreboard.Team;
 import uhc.tensuraUHC.GUIs.GUIManager;
 import uhc.tensuraUHC.commands.*;
 import uhc.tensuraUHC.listeners.*;
+import uhc.tensuraUHC.listeners.Inventory.enchant;
 import uhc.tensuraUHC.managers.*;
 import uhc.tensuraUHC.managers.RoleManager;
 import uhc.tensuraUHC.utils.ItemBuilder;
@@ -83,6 +84,7 @@ public class TensuraUHC extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new RulesClickListener(this), this);
         getServer().getPluginManager().registerEvents(new EnchantRestrictionListener(this), this);
         getServer().getPluginManager().registerEvents(new DropListener(this), this);
+        getServer().getPluginManager().registerEvents(new enchant(this), this);
         // 3. Enregistrement des Commandes
         HostCommand hostCmd = new HostCommand(this);
         PlayerCommand playerCommand = new PlayerCommand(this);

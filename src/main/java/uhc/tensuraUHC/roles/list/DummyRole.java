@@ -28,7 +28,7 @@ public class DummyRole extends Role {
     }
 
     @Override
-    public void FakeRoleMessage(Player sender) {
+    public void MessageAfterRole(Player sender) {
 
     }
 

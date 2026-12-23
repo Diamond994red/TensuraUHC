@@ -15,10 +15,9 @@ import uhc.tensuraUHC.managers.ScenarioManager;
 import uhc.tensuraUHC.roles.Role;
 import uhc.tensuraUHC.roles.list.SoloCamp.YuukiRole;
 import uhc.tensuraUHC.scenarios.Scenario;
-
+import uhc.tensuraUHC.utils.Misc;
 import java.util.Collections;
 import java.util.List;
-
 public class InventoryListener implements Listener {
 
     private final TensuraUHC main;
@@ -33,45 +32,6 @@ public class InventoryListener implements Listener {
         Player player = (Player) event.getWhoClicked();
         String title = event.getView().getTitle();
 
-        // =========================================================================
-        // A. PRIORITÉ ABSOLUE : GUI d'Enchantement
-        // =========================================================================
-        if (title.contains("Enchanter") && title.contains("item en main")) {
-            event.setCancelled(true);
-
-            ItemStack current = event.getCurrentItem();
-            if (current == null || !current.hasItemMeta()) return;
-
-            ItemStack heldItem = player.getInventory().getItemInHand();
-            if (heldItem == null || heldItem.getType() == Material.AIR) {
-                player.sendMessage(ChatColor.RED + "Vous ne tenez aucun objet en main !");
-                player.closeInventory();
-                return;
-            }
-
-            String name = current.getItemMeta().getDisplayName();
-
-            if (name.contains("Tranchant")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5, event.isLeftClick());
-            } else if (name.contains("Protection")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.PROTECTION_ENVIRONMENTAL, 4, event.isLeftClick());
-            } else if (name.contains("Puissance")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.ARROW_DAMAGE, 5, event.isLeftClick());
-            } else if (name.contains("Solidité")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.DURABILITY, 3, event.isLeftClick());
-            } else if (name.contains("Frappe")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.ARROW_KNOCKBACK, 2, event.isLeftClick());
-            } else if (name.contains("Recul")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.KNOCKBACK, 2, event.isLeftClick());
-            } else if (name.contains("Efficacité")) {
-                applyEnchantment(player, heldItem, org.bukkit.enchantments.Enchantment.DIG_SPEED, 5, event.isLeftClick());
-            } else if (name.contains("Fermer")) {
-                player.closeInventory();
-            }
-
-            player.updateInventory();
-            return;
-        }
 
         // =========================================================================
         // A.2. SÉCURITÉ : Visualisation du Kit via /inv et /rules
@@ -835,10 +795,10 @@ public class InventoryListener implements Listener {
             // Gestion de l'incrémentation/décrémentation des enchants
             if (slot == 10 || slot == 12 || slot == 14 || slot == 16) {
                 int delta = event.isLeftClick() ? 1 : -1;
-                if (slot == 10) main.setIronSharpnessMax(clamp(main.getIronSharpnessMax() + delta, 0, 5));
-                if (slot == 12) main.setIronProtectionMax(clamp(main.getIronProtectionMax() + delta, 0, 4));
-                if (slot == 14) main.setIronFireMax(clamp(main.getIronFireMax() + delta, 0, 2));
-                if (slot == 16) main.setIronKnockbackMax(clamp(main.getIronKnockbackMax() + delta, 0, 2));
+                if (slot == 10) main.setIronSharpnessMax(Misc.clamp(main.getIronSharpnessMax() + delta, 0, 5));
+                if (slot == 12) main.setIronProtectionMax(Misc.clamp(main.getIronProtectionMax() + delta, 0, 4));
+                if (slot == 14) main.setIronFireMax(Misc.clamp(main.getIronFireMax() + delta, 0, 2));
+                if (slot == 16) main.setIronKnockbackMax(Misc.clamp(main.getIronKnockbackMax() + delta, 0, 2));
                 main.getGuiManager().openIronEnchantMenu(player);
             }
         }
@@ -866,10 +826,10 @@ public class InventoryListener implements Listener {
             // Gestion de l'incrémentation/décrémentation des enchants
             if (slot == 10 || slot == 12 || slot == 14 || slot == 16) {
                 int delta = event.isLeftClick() ? 1 : -1;
-                if (slot == 10) main.setDiamondSharpnessMax(clamp(main.getDiamondSharpnessMax() + delta, 0, 5));
-                if (slot == 12) main.setDiamondProtectionMax(clamp(main.getDiamondProtectionMax() + delta, 0, 4));
-                if (slot == 14) main.setDiamondFireMax(clamp(main.getDiamondFireMax() + delta, 0, 2));
-                if (slot == 16) main.setDiamondKnockbackMax(clamp(main.getDiamondKnockbackMax() + delta, 0, 2));
+                if (slot == 10) main.setDiamondSharpnessMax(Misc.clamp(main.getDiamondSharpnessMax() + delta, 0, 5));
+                if (slot == 12) main.setDiamondProtectionMax(Misc.clamp(main.getDiamondProtectionMax() + delta, 0, 4));
+                if (slot == 14) main.setDiamondFireMax(Misc.clamp(main.getDiamondFireMax() + delta, 0, 2));
+                if (slot == 16) main.setDiamondKnockbackMax(Misc.clamp(main.getDiamondKnockbackMax() + delta, 0, 2));
                 main.getGuiManager().openDiamondEnchantMenu(player);
             }
         }
@@ -922,9 +882,9 @@ public class InventoryListener implements Listener {
             // Gestion de l'incrémentation/décrémentation des enchants d'arc
             if (slot == 11 || slot == 13 || slot == 15) {
                 int delta = event.isLeftClick() ? 1 : -1;
-                if (slot == 11) main.setBowPowerMax(clamp(main.getBowPowerMax() + delta, 0, 5));
-                if (slot == 13) main.setBowFlameMax(clamp(main.getBowFlameMax() + delta, 0, 2));
-                if (slot == 15) main.setBowPunchMax(clamp(main.getBowPunchMax() + delta, 0, 2));
+                if (slot == 11) main.setBowPowerMax(Misc.clamp(main.getBowPowerMax() + delta, 0, 5));
+                if (slot == 13) main.setBowFlameMax(Misc.clamp(main.getBowFlameMax() + delta, 0, 2));
+                if (slot == 15) main.setBowPunchMax(Misc.clamp(main.getBowPunchMax() + delta, 0, 2));
                 main.getGuiManager().openBowEnchantMenu(player);
             }
         }
@@ -975,20 +935,5 @@ public class InventoryListener implements Listener {
         return createGuiItem(mat, name, (byte) 0);
     }
 
-    private void applyEnchantment(Player player, ItemStack item, org.bukkit.enchantments.Enchantment enchant, int maxLevel, boolean isLeftClick) {
-        int currentLevel = item.getEnchantmentLevel(enchant);
 
-        if (isLeftClick) {
-            int newLevel = (currentLevel >= maxLevel) ? 1 : currentLevel + 1;
-            item.addUnsafeEnchantment(enchant, newLevel);
-            player.sendMessage(ChatColor.GOLD + "[TensuraUHC] " + ChatColor.GREEN + enchant.getName() + " défini au niveau " + newLevel);
-        } else {
-            item.removeEnchantment(enchant);
-            player.sendMessage(ChatColor.GOLD + "[TensuraUHC] " + ChatColor.RED + enchant.getName() + " retiré de l'objet.");
-        }
-    }
-
-    private int clamp(int val, int min, int max) {
-        return Math.max(min, Math.min(max, val));
-    }
 }

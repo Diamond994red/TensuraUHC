@@ -18,7 +18,7 @@ import java.util.*;
 
 public abstract class Role implements Listener {
 
-    public abstract void FakeRoleMessage(Player sender);
+    public abstract void MessageAfterRole(Player sender);
 
     public enum Camp {
         MONSTRES(ChatColor.GREEN + "les monstres de Jura", ChatColor.GREEN),
@@ -234,7 +234,7 @@ public abstract class Role implements Listener {
             }
         }
         player.sendMessage(ChatColor.GOLD + "=================================");
-        FakeRoleMessage(player);
+        MessageAfterRole(player);
     }
 
     private final Map<UUID, Map<String, BukkitTask>> activeTasks = new HashMap<>();

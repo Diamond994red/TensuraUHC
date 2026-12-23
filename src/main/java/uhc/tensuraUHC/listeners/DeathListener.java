@@ -27,7 +27,6 @@ public class DeathListener implements Listener {
         Player victimPlayer = event.getEntity();
         UUID victim = victimPlayer.getUniqueId();
 
-        // Gestion du killer avec vérification null-safe
         if (victimPlayer.getKiller() != null) {
             UUID killer = victimPlayer.getKiller().getUniqueId();
             main.getKills().put(killer, main.getKills().getOrDefault(killer, 0) + 1);
@@ -35,42 +34,53 @@ public class DeathListener implements Listener {
 
         Location deathLocation = victimPlayer.getLocation();
 
-        // 1. Vérification de l'annonce des rôles
         boolean rolesRevealed = (main.getGameManager() != null && main.getGameManager().GetRolesRevealed())
                 || (main.getGameManager() != null && main.getGameManager().getTotalGameSeconds() >= main.GetRoleTime());
 
-        // 2. MODIFICATIONS SYNCHRONES (Immédiates pendant l'event)
         if (rolesRevealed) {
             Role victimRole = main.getRoleManager().getPlayerRole(victim);
 
-            String roleName = (victimRole != null) ? victimRole.getName() : "Inconnu";
-            String campColor = (victimRole != null && victimRole.getCamp() != null) ? victimRole.getCamp().getColor().toString() : ChatColor.GRAY.toString();
+            boolean isConvertedToClowns = (victimRole != null && victimRole.getCamp() == Role.Camp.CLOWNS);
 
-            event.setDeathMessage("================-================\n    " +
-                    victimPlayer.getName() + " est mort. Il était " +
-                    campColor + roleName + ChatColor.WHITE +
-                    ".\n=================================");
+            if (isConvertedToClowns) {
+                // Masque le message de mort global si le joueur a été converti
+                event.setDeathMessage(null);
+            } else {
+                // Message de mort classique si le joueur n'a pas été converti
+                String roleName = (victimRole != null) ? victimRole.getName() : "Inconnu";
+                String campColor = (victimRole != null && victimRole.getCamp() != null) ? victimRole.getCamp().getColor().toString() : ChatColor.GRAY.toString();
 
-            // Drop de la Gapple
+                event.setDeathMessage("================-================\n    " +
+                        victimPlayer.getName() + " est mort. Il était " +
+                        campColor + roleName + ChatColor.WHITE +
+                        ".\n=================================");
+
+                // Retrait des rôles et des joueurs actifs uniquement en cas de vraie mort
+                main.getRoleManager().removeRole(victim);
+                main.getGameManager().DeleteActivePlayer(victim);
+            }
+
+            // Le drop de la pomme dorée est maintenu
             if (deathLocation.getWorld() != null) {
                 deathLocation.getWorld().dropItemNaturally(deathLocation, new ItemStack(Material.GOLDEN_APPLE, 1));
             }
-
-            // On retire le rôle et l'état de joueur actif seulement si les rôles sont révélés
-            main.getRoleManager().removeRole(victim);
-            main.getGameManager().DeleteActivePlayer(victim);
         }
 
-        // 3. ACTIONS DIFFÉRÉES (Respawn & Téléportation au tick suivant avec UUID)
         Bukkit.getScheduler().runTask(main, () -> {
             Player p = Bukkit.getPlayer(victim);
             if (p == null || !p.isOnline()) return;
 
-            // Force le respawn instantané via l'API Spigot
+            Role currentRole = main.getRoleManager().getPlayerRole(victim);
+            boolean isClown = (currentRole != null && currentRole.getCamp() == Role.Camp.CLOWNS);
+
+            // Si le joueur est un Clown (converti), sa réapparition est gérée dans ClaymanRole
+            if (isClown && rolesRevealed) {
+                return;
+            }
+
             p.spigot().respawn();
 
             if (!rolesRevealed) {
-                // --- CAS : Rôles NON annoncés -> Respawn Survie ---
                 World gameWorld = main.getGameWorld();
                 if (gameWorld == null) {
                     gameWorld = Bukkit.getWorld("uhc_world") != null ? Bukkit.getWorld("uhc_world") : p.getWorld();
@@ -86,7 +96,6 @@ public class DeathListener implements Listener {
 
                 p.sendMessage(ChatColor.GOLD + "[TensuraUHC] " + ChatColor.YELLOW + "Les rôles ne sont pas encore annoncés ! Vous avez réapparu à un endroit distant.");
             } else {
-                // --- CAS : Rôles DÉJÀ annoncés -> Spectateur ---
                 p.setGameMode(GameMode.SPECTATOR);
                 p.teleport(deathLocation);
                 p.sendMessage(ChatColor.RED + "[TensuraUHC] Vous êtes mort ! Vous êtes désormais en mode spectateur.");

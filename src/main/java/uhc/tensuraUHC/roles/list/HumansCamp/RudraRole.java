@@ -34,7 +34,7 @@ public class RudraRole extends Role {
     }
 
     @Override
-    public void FakeRoleMessage(Player sender) {
+    public void MessageAfterRole(Player sender) {
         StringBuilder str = new StringBuilder();
 
         if (main.getGameManager() != null && main.getRoleManager() != null) {

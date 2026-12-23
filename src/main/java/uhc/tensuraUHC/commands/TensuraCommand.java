@@ -57,9 +57,9 @@ public class TensuraCommand implements CommandExecutor {
             case "?":
                 sendHelp(player);
                 break;
-            case "color":
-                handleColorCommand(player, args);
-                break;
+            //case "color":
+                //handleColorCommand(player, args);
+                //break;
             default:
                 player.sendMessage(ChatColor.RED + "Sous-commande inconnue. Tapez /tr help pour voir la liste complète.");
                 break;

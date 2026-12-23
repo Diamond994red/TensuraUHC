@@ -43,7 +43,7 @@ public class MilimRole extends Role {
     }
 
     @Override
-    public void FakeRoleMessage(Player sender) {
+    public void MessageAfterRole(Player sender) {
     }
 
     @Override
@@ -81,7 +81,7 @@ public class MilimRole extends Role {
                     return;
                 }
 
-                minuteTimer += 20;
+                minuteTimer += 60;
 
                 // +1% par minute (toutes les 60 secondes = 1200 ticks)
                 if (minuteTimer % 60 == 0) {

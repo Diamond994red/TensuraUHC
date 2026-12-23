@@ -45,7 +45,7 @@ public class ShizuRole extends Role {
     }
 
     @Override
-    public void FakeRoleMessage(Player sender) {
+    public void MessageAfterRole(Player sender) {
 
     }
 

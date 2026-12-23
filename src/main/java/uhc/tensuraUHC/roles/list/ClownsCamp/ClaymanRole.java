@@ -1,9 +1,9 @@
 package uhc.tensuraUHC.roles.list.ClownsCamp;
 
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
+import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -25,7 +25,8 @@ public class ClaymanRole extends Role implements Listener {
 
     public ClaymanRole(TensuraUHC main) {
         super(main, "Clayman", Camp.CLOWNS,
-                "Vous êtes le leader fantoche des clowns. Vous désignez des cibles à éliminer pour étendre votre influence et renforcer vos sbires.");
+                "Vous êtes le leader des clowns. " +
+                        "Vous désignez des cibles à éliminer pour étendre votre influence et renforcer vos sbires.");
 
         addPassiveEffect(PotionEffectType.INCREASE_DAMAGE, 0); // Force I
         addPower("Marionnettiste (/tr clown <pseudo>)", "Désigne une cible toutes les 20 minutes. Tous les Clowns infligent +20% de dégâts et subissent -10% de dégâts face à elle.");
@@ -34,14 +35,16 @@ public class ClaymanRole extends Role implements Listener {
     }
 
     @Override
-    public void FakeRoleMessage(Player sender) {
-        sender.sendMessage(ChatColor.DARK_BLUE + "[Clowns] " + ChatColor.WHITE + "Vos sbires clowns :");
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            Role role = main.getRoleManager().getRole(p.getUniqueId());
-            if (role != null && role.getCamp() == Camp.CLOWNS) {
-                sender.sendMessage(ChatColor.DARK_BLUE + "- " + ChatColor.AQUA + p.getName() + " (" + role.getName() + ")");
+    public void MessageAfterRole(Player sender) {
+        Bukkit.getScheduler().runTaskLater(main, () -> {
+            sender.sendMessage(ChatColor.DARK_BLUE + "[Clowns] " + ChatColor.WHITE + "Liste des clowns :");
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                Role role = main.getRoleManager().getRole(p.getUniqueId());
+                if (role != null && role.getCamp() == Camp.CLOWNS) {
+                    sender.sendMessage(ChatColor.DARK_BLUE + "- " + ChatColor.AQUA + p.getName());
+                }
             }
-        }
+        }, 1L); // 1L = 1 tick de délai
     }
 
     @Override
@@ -147,7 +150,7 @@ public class ClaymanRole extends Role implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
         Player killer = victim.getKiller();
@@ -156,12 +159,11 @@ public class ClaymanRole extends Role implements Listener {
 
         Role killerRole = main.getRoleManager().getRole(killer.getUniqueId());
 
-        // Actualisation des effets passifs pour Clayman s'il fait des kills
         if (killerRole instanceof ClaymanRole) {
             checkKillsForEffects(killer);
         }
 
-        // Vérification de la conversion de la cible désignée
+        // Traitement de la cible désignée
         if (currentTargetUUID != null && victim.getUniqueId().equals(currentTargetUUID)) {
             if (killerRole != null && killerRole.getCamp() == Camp.CLOWNS) {
 
@@ -171,24 +173,60 @@ public class ClaymanRole extends Role implements Listener {
                 int currentReduction = clownKillReductions.getOrDefault(killer.getUniqueId(), 0);
                 int finalChance = Math.max(0, baseChance - currentReduction);
 
-                // Application du malus pour les futurs kills (-10% pour Clayman, -5% pour un autre clown)
                 clownKillReductions.put(killer.getUniqueId(), currentReduction + (isClayman ? 10 : 5));
 
-                // Tirage de la probabilité
                 if (new Random().nextInt(100) < finalChance) {
                     Role victimRole = main.getRoleManager().getRole(victim.getUniqueId());
                     if (victimRole != null) {
+                        // 1. Conversion de camp
                         victimRole.setCamp(Camp.CLOWNS);
-                        victim.sendMessage(ChatColor.DARK_BLUE + "À votre mort, l'emprise des Clowns prend le dessus. Vous rejoignez le camp des CLOWNS !");
-                        broadcastToClowns(ChatColor.DARK_BLUE + "[Clowns] " + ChatColor.AQUA + victim.getName() + " a rejoint les Clowns !");
+
+                        // 2. Ré-inscription comme joueur actif
+                        if (main.getGameManager() != null) {
+                            main.getGameManager().SetActivePlayer(victim.getUniqueId());
+                        }
+
+                        // 3. Respawn & téléportation au tick suivant
+                        Bukkit.getScheduler().runTask(main, () -> {
+                            victim.spigot().respawn();
+
+                            World gameWorld = main.getGameWorld();
+                            if (gameWorld == null) {
+                                gameWorld = Bukkit.getWorld("uhc_world") != null ? Bukkit.getWorld("uhc_world") : victim.getWorld();
+                            }
+
+                            Location randomLoc = getRandomRespawnLocation(gameWorld, 0, main.getBorderManager().getCurrentBorderRadius(gameWorld));
+
+                            victim.setGameMode(GameMode.SURVIVAL);
+                            victim.setHealth(victim.getMaxHealth());
+                            victim.setFoodLevel(20);
+                            victim.setSaturation(5.0f);
+                            victim.teleport(randomLoc);
+
+                            victim.sendMessage(ChatColor.DARK_BLUE + "[Clowns] " + ChatColor.GOLD + "L'emprise des Clowns prend le dessus. Vous rejoignez le camp des CLOWNS et réapparaissez en jeu !");
+                        });
+
+                        broadcastToClowns(ChatColor.DARK_BLUE + "[Clowns] " + ChatColor.AQUA + victim.getName() + " a été converti(e) et a rejoint les Clowns !");
                     }
                 } else {
                     broadcastToClowns(ChatColor.DARK_BLUE + "[Clowns] " + ChatColor.RED + "La tentative de conversion de " + victim.getName() + " a échoué (" + finalChance + "% de chances).");
                 }
 
-                currentTargetUUID = null; // Réinitialisation de la cible
+                currentTargetUUID = null;
             }
         }
+    }
+
+    private Location getRandomRespawnLocation(World world, int minRadius, int maxRadius) {
+        Random random = new Random();
+        int distance = minRadius + random.nextInt(Math.max(1, maxRadius - minRadius));
+        double angle = random.nextDouble() * 2 * Math.PI;
+
+        int x = (int) (Math.cos(angle) * distance);
+        int z = (int) (Math.sin(angle) * distance);
+        int y = world.getHighestBlockYAt(x, z) + 1;
+
+        return new Location(world, x + 0.5, y, z + 0.5);
     }
 
     private void checkKillsForEffects(Player player) {
