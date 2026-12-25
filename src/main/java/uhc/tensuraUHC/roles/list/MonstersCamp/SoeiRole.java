@@ -1,6 +1,4 @@
 package uhc.tensuraUHC.roles.list.MonstersCamp;
-
-import jdk.internal.org.jline.utils.Log;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -11,7 +9,6 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.util.permissions.BroadcastPermissions;
 import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.powers.SoeiInvisiblePower;
 import uhc.tensuraUHC.roles.Role;

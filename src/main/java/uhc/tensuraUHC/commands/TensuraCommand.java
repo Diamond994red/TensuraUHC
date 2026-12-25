@@ -37,8 +37,6 @@ public class TensuraCommand implements CommandExecutor {
         }
 
         String subCommand = args[0].toLowerCase();
-        Role playerRole = main.getRoleManager().getPlayerRole(player.getUniqueId());
-
 
         switch (subCommand) {
             case "role":
@@ -47,9 +45,8 @@ public class TensuraCommand implements CommandExecutor {
                 break;
             case "choisir":
             case "choose":
-                handleChoisirCommand(player, args);
+                handleChoisirCommand(player);
                 break;
-
             case "claim":
                 handleClaimCommand(player);
                 break;
@@ -57,9 +54,9 @@ public class TensuraCommand implements CommandExecutor {
             case "?":
                 sendHelp(player);
                 break;
-            //case "color":
-                //handleColorCommand(player, args);
-                //break;
+            case "color":
+                handleColorCommand(player, args);
+                break;
             default:
                 player.sendMessage(ChatColor.RED + "Sous-commande inconnue. Tapez /tr help pour voir la liste complète.");
                 break;
@@ -67,14 +64,13 @@ public class TensuraCommand implements CommandExecutor {
 
         return true;
     }
+
     private void handleColorCommand(Player sender, String[] args) {
-        // Si aucun argument : /tr color -> Ouvre le GUI des têtes de joueurs
         if (args.length == 1) {
-            main.getGuiManager().openPlayerSelectionMenu(sender);
+            main.getGuiManager().openPlayerSelectMenu(sender);
             return;
         }
 
-        // Sinon : /tr color <joueur1> [joueur2] ...
         List<Player> targets = new ArrayList<>();
         for (int i = 1; i < args.length; i++) {
             Player target = Bukkit.getPlayer(args[i]);
@@ -92,7 +88,7 @@ public class TensuraCommand implements CommandExecutor {
 
         main.getGuiManager().openColorPickerMenu(sender, targets);
     }
-    // --- /tr role ---
+
     private void handleRoleCommand(Player player) {
         if (!main.isGameStarted()) {
             player.sendMessage(ChatColor.RED + "La partie n'a pas encore commencé !");
@@ -100,17 +96,15 @@ public class TensuraCommand implements CommandExecutor {
         }
 
         Role role = main.getRoleManager().getPlayerRole(player.getUniqueId());
-
         if (role == null) {
             player.sendMessage(ChatColor.RED + "Vous n'avez aucun rôle attribué.");
             return;
         }
 
-        // Ré-affiche le message complet du rôle au joueur
         role.GetRoleDescription(player);
     }
-    // --- /tr choisir <nomDuRole> ---
-    private void handleChoisirCommand(Player player, String[] args) {
+
+    private void handleChoisirCommand(Player player) {
         Role playerRole = main.getRoleManager().getPlayerRole(player.getUniqueId());
 
         if (!(playerRole instanceof YuukiRole)) {
@@ -125,11 +119,9 @@ public class TensuraCommand implements CommandExecutor {
             return;
         }
 
-        // Ouverture du GUI de sélection
         main.getGuiManager().openYuukiFacadeMenu(player);
     }
 
-    // --- /tr claim ---
     private void handleClaimCommand(Player player) {
         Role playerRole = main.getRoleManager().getPlayerRole(player.getUniqueId());
 
@@ -146,19 +138,20 @@ public class TensuraCommand implements CommandExecutor {
             return;
         }
 
-        // Donne tous les items récupérés au joueur
         for (ItemStack item : powers) {
             player.getInventory().addItem(item);
         }
 
         player.sendMessage(ChatColor.GOLD + "[Yuuki - Mammon] " + ChatColor.GREEN + "Vous avez récupéré " + powers.size() + " item(s)/pouvoir(s) de vos victimes !");
-        powers.clear(); // Vide la réserve après récupération
+        powers.clear();
     }
-    // --- /tr help ---
+
     private void sendHelp(Player player) {
         player.sendMessage(ChatColor.GOLD + "================= [ Tensura UHC ] =================");
         player.sendMessage(ChatColor.YELLOW + "/tr role " + ChatColor.GRAY + "- Affiche les informations de votre rôle et vos pouvoirs.");
         player.sendMessage(ChatColor.YELLOW + "/tr color [joueur]... " + ChatColor.GRAY + "- Colore le pseudo d'un joueur (visible uniquement par vous).");
+        player.sendMessage(ChatColor.YELLOW + "/tr choisir " + ChatColor.GRAY + "- Choisit votre rôle de façade (Yuuki).");
+        player.sendMessage(ChatColor.YELLOW + "/tr claim " + ChatColor.GRAY + "- Récupère les pouvoirs/items réclamés (Yuuki).");
         player.sendMessage(ChatColor.YELLOW + "/tr help " + ChatColor.GRAY + "- Affiche ce menu d'aide.");
         player.sendMessage(ChatColor.GOLD + "==================================================");
     }

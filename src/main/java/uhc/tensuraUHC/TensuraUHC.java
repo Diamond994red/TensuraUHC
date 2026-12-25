@@ -8,6 +8,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 
@@ -32,6 +33,8 @@ public class TensuraUHC extends JavaPlugin {
     private RoleManager roleManager;
     private ScenarioManager scenarioManager;
     private HelpOpManager helpOpManager;
+    private SpeedManager speedManager;
+    private BukkitTask speedTask;
     // --- Variables de Configuration ---
     private String gameName = "Tensura UHC";
     private int episodeLengthSeconds = 1200; // 20 minutes par défaut
@@ -68,11 +71,12 @@ public class TensuraUHC extends JavaPlugin {
         this.roleManager = new RoleManager(this);
         this.scenarioManager = new ScenarioManager(this);
         this.helpOpManager = new HelpOpManager(this);
+        this.speedManager = new SpeedManager(this);
         CraftManager craftManager = new CraftManager(this);
         craftManager.registerCrafts();
         // 2. Enregistrement des Listeners
         getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
-        getServer().getPluginManager().registerEvents(new InventoryListener(this), this);
+        getServer().getPluginManager().registerEvents(new InventoryRouterListener(this), this);
         getServer().getPluginManager().registerEvents(new WorldListener(this), this);
         getServer().getPluginManager().registerEvents(new GameListener(this), this);
         getServer().getPluginManager().registerEvents(new ItemListener(this), this);
@@ -110,6 +114,14 @@ public class TensuraUHC extends JavaPlugin {
         loadConfiguration();
 
         getLogger().info("TensuraUHC a ete active avec succes !");
+        this.speedTask = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (!isGameStarted()) return;
+            if (Math.abs(getSpeedMultiplier() - 1.0) < 0.001) return;
+
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                speedManager.applyToActiveSpeed(player);
+            }
+        }, 20L, 20L);
     }
 
     @Override
@@ -235,6 +247,7 @@ public class TensuraUHC extends JavaPlugin {
     public ScoreboardManager getScoreboardManager() { return scoreboardManager; }
     public RoleManager getRoleManager() { return roleManager; }
     public HelpOpManager getHelpOpManager() {return helpOpManager; }
+    public SpeedManager getSpeedManager() {return speedManager; }
 
     public String getGameName() { return gameName; }
     public void setGameName(String gameName) { this.gameName = gameName; }
@@ -607,5 +620,14 @@ public class TensuraUHC extends JavaPlugin {
 
     public void setStrengthMultiplier(double max) {
         this.strenghtMult = Math.round(max * 100.0) / 100.0;
+    }
+    private double speedMultiplier = 1.0;
+
+    public double getSpeedMultiplier() {
+        return speedMultiplier;
+    }
+
+    public void setSpeedMultiplier(double speedMultiplier) {
+        this.speedMultiplier = speedMultiplier;
     }
 }
