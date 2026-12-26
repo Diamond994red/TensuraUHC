@@ -45,7 +45,7 @@ public class YuukiFacadeMenu implements MenuHandler {
         Role targetRole = main.getRoleManager().getRoleByName(chosenRoleName);
 
         if (targetRole != null) {
-            yuuki.setFakeRoleName(targetRole.getName());
+            yuuki.setFakeRoleName(player.getUniqueId(), targetRole.getName());
             player.playSound(player.getLocation(), Sound.LEVEL_UP, 1.0f, 1.2f);
             player.sendMessage(ChatColor.GOLD + "[Yuuki] " + ChatColor.GREEN + "Votre rôle de façade est désormais : "
                     + ChatColor.YELLOW + targetRole.getName() + ChatColor.GREEN + ".");

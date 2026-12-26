@@ -1,11 +1,11 @@
 package uhc.tensuraUHC.roles.list.MonstersCamp;
+
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
@@ -18,10 +18,10 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class SoeiRole extends Role {
 
-    private SoeiInvisiblePower soeiInvisiblePower = null;
-    private int usedThread = 0;
-    // Liste des pièges/fils actifs sur la carte
-    private final List<ThreadTrap> activeTraps = new ArrayList<>();
+    private final Map<UUID, SoeiInvisiblePower> soeiInvisiblePowers = new HashMap<>();
+    private final Map<UUID, Integer> usedThreads = new HashMap<>();
+    // Liste des pièges/fils actifs sur la carte par joueur Soei
+    private final Map<UUID, List<ThreadTrap>> activeTrapsByPlayer = new HashMap<>();
 
     public SoeiRole(TensuraUHC main) {
         super(main, "Soei", Camp.MONSTRES,
@@ -40,7 +40,8 @@ public class SoeiRole extends Role {
 
     @Override
     public void giveRole(Player player) {
-        super.reset(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        reset(uuid);
         // Vider la liste pour éviter les doublons
         getItemsToGive().clear();
 
@@ -55,12 +56,22 @@ public class SoeiRole extends Role {
         }
         addItem(fil);
 
-        // Distribution de l'item au joueur
-        soeiInvisiblePower = new SoeiInvisiblePower(main);
-        soeiInvisiblePower.activate(player);
+        // Distribution de l'item et initialisation de l'état isolé
+        SoeiInvisiblePower power = new SoeiInvisiblePower(main);
+        soeiInvisiblePowers.put(uuid, power);
+        usedThreads.put(uuid, 0);
+        activeTrapsByPlayer.put(uuid, new ArrayList<>());
+
+        power.activate(player);
         startThreadCheck(player);
         super.giveRole(player);
     }
+
+    @Override
+    public void onEpisodeEnd(Player player) {
+
+    }
+
     // ==========================================
     // POSE ET GESTION DU FIL
     // ==========================================
@@ -68,35 +79,43 @@ public class SoeiRole extends Role {
     @EventHandler
     public void onBlockPlace(BlockPlaceEvent event) {
         Player player = event.getPlayer();
-        if (!main.getRoleManager().hasRole(player.getUniqueId(), this)) return;
+        UUID uuid = player.getUniqueId();
+        if (!main.getRoleManager().hasRole(uuid, this)) return;
 
         ItemStack item = event.getItemInHand();
         if (item == null || item.getType() != Material.STRING || !item.hasItemMeta()) return;
 
         ItemMeta meta = item.getItemMeta();
-        if (meta.hasDisplayName() && meta.getDisplayName().equals(ChatColor.RED + "Fil d'écoute") && usedThread <= 2) {
+        int used = usedThreads.getOrDefault(uuid, 0);
+        if (meta.hasDisplayName() && meta.getDisplayName().equals(ChatColor.RED + "Fil d'écoute") && used <= 2) {
             Location placedLoc = event.getBlockPlaced().getLocation();
             World world = placedLoc.getWorld();
             world.getBlockAt(placedLoc).setType(Material.AIR);
-            activeTraps.add(new ThreadTrap(placedLoc));
-            usedThread ++;
+
+            activeTrapsByPlayer.computeIfAbsent(uuid, k -> new ArrayList<>()).add(new ThreadTrap(placedLoc));
+            usedThreads.put(uuid, used + 1);
+
             player.sendMessage(ChatColor.GREEN + "[Soei] Fil posé en X: " + placedLoc.getBlockX()
                     + " Y: " + placedLoc.getBlockY() + " Z: " + placedLoc.getBlockZ() + " !");
         }
     }
 
-    private void startThreadCheck(Player player) {
-        UUID pl = player.getUniqueId();
+    private void startThreadCheck(Player initialPlayer) {
+        UUID pl = initialPlayer.getUniqueId();
         BukkitTask threadCheckTask = new BukkitRunnable() {
             @Override
             public void run() {
-
-                if (activeTraps.isEmpty()) return;
-                if (main.getRoleManager().getPlayerRole(player.getUniqueId()) != SoeiRole.this) {
+                if (!main.getRoleManager().hasRole(pl, SoeiRole.this)) {
                     cancel();
                     return;
                 }
-                if (!player.isOnline()) return;
+
+                Player soeiPlayer = Bukkit.getPlayer(pl);
+                if (soeiPlayer == null || !soeiPlayer.isOnline()) return;
+
+                List<ThreadTrap> activeTraps = activeTrapsByPlayer.get(pl);
+                if (activeTraps == null || activeTraps.isEmpty()) return;
+
                 Iterator<ThreadTrap> iterator = activeTraps.iterator();
                 while (iterator.hasNext()) {
                     ThreadTrap trap = iterator.next();
@@ -104,42 +123,40 @@ public class SoeiRole extends Role {
 
                     for (Player target : trapLoc.getWorld().getPlayers()) {
                         // Soei ne se détecte pas lui-même
-                        if (target.equals(Bukkit.getPlayer(pl))) continue;
+                        if (target.getUniqueId().equals(pl)) continue;
 
                         // Vérifie si le joueur est à 3 blocs ou moins du fil
-                        if (target.getLocation().distance(trapLoc) <= 3.0) {
+                        if (target.getLocation().distanceSquared(trapLoc) <= 3.0 * 3.0) {
                             if (!trap.detectedPlayers.contains(target.getUniqueId())) {
                                 trap.detectedPlayers.add(target.getUniqueId());
                                 trap.usesLeft--;
 
                                 // Récupération des informations du joueur
-                                Collection<PotionEffect> activeEffects = target.getActivePotionEffects();
+                                Collection<org.bukkit.potion.PotionEffect> activeEffects = target.getActivePotionEffects();
                                 String effectStr;
 
                                 if (!activeEffects.isEmpty()) {
-                                    // Convertir en liste pour pouvoir sélectionner par index
-                                    List<PotionEffect> effectsList = new ArrayList<>(activeEffects);
-
-                                    // Tirer un effet au sort
-                                    PotionEffect randomEffect = effectsList.get(ThreadLocalRandom.current().nextInt(effectsList.size()));
-
+                                    List<org.bukkit.potion.PotionEffect> effectsList = new ArrayList<>(activeEffects);
+                                    org.bukkit.potion.PotionEffect randomEffect = effectsList.get(
+                                            ThreadLocalRandom.current().nextInt(effectsList.size())
+                                    );
                                     effectStr = randomEffect.getType().getName();
                                 } else {
                                     effectStr = "Aucun effet";
                                 }
 
-                                // Envoi des informations à Soei
-                                Bukkit.getPlayer(pl).sendMessage(ChatColor.GOLD + "========== [Soei - Rapport Fil] ==========");
-                                Bukkit.getPlayer(pl).sendMessage(ChatColor.YELLOW + "Joueur repéré : " + ChatColor.WHITE + target.getName());
-                                Bukkit.getPlayer(pl).sendMessage(ChatColor.GRAY + "Effets : " + ChatColor.LIGHT_PURPLE + effectStr);
-                                Bukkit.getPlayer(pl).sendMessage(ChatColor.GOLD + "==========================================");
+                                // Envoi des informations à CE Soei
+                                soeiPlayer.sendMessage(ChatColor.GOLD + "========== [Soei - Rapport Fil] ==========");
+                                soeiPlayer.sendMessage(ChatColor.YELLOW + "Joueur repéré : " + ChatColor.WHITE + target.getName());
+                                soeiPlayer.sendMessage(ChatColor.GRAY + "Effets : " + ChatColor.LIGHT_PURPLE + effectStr);
+                                soeiPlayer.sendMessage(ChatColor.GOLD + "==========================================");
 
                                 // Si le fil a atteint 3 utilisations, on le détruit
                                 if (trap.usesLeft <= 0) {
                                     if (trapLoc.getBlock().getType() == Material.STRING || trapLoc.getBlock().getType() == Material.TRIPWIRE) {
                                         trapLoc.getBlock().setType(Material.AIR);
                                     }
-                                    Bukkit.getPlayer(pl).sendMessage(ChatColor.RED + "[TensuraUHC] L'un de vos fils d'infiltration a été entièrement consumé.");
+                                    soeiPlayer.sendMessage(ChatColor.RED + "[TensuraUHC] L'un de vos fils d'infiltration a été entièrement consumé.");
                                     iterator.remove();
                                     break;
                                 }
@@ -149,7 +166,7 @@ public class SoeiRole extends Role {
                 }
             }
         }.runTaskTimer(main, 0L, 10L); // Vérification 2 fois par seconde
-        addTask(pl, "filsSoei",threadCheckTask);
+        addTask(pl, "filsSoei", threadCheckTask);
     }
 
     // ==========================================
@@ -171,20 +188,25 @@ public class SoeiRole extends Role {
         Player player = Bukkit.getPlayer(pl);
         super.reset(pl);
 
-        // Nettoyage des fils posés au sol
-        for (ThreadTrap trap : activeTraps) {
-            if (trap.location.getBlock().getType() == Material.STRING || trap.location.getBlock().getType() == Material.TRIPWIRE) {
-                trap.location.getBlock().setType(Material.AIR);
+        // Nettoyage uniquement des fils posés par CE Soei
+        List<ThreadTrap> activeTraps = activeTrapsByPlayer.remove(pl);
+        if (activeTraps != null) {
+            for (ThreadTrap trap : activeTraps) {
+                if (trap.location.getBlock().getType() == Material.STRING || trap.location.getBlock().getType() == Material.TRIPWIRE) {
+                    trap.location.getBlock().setType(Material.AIR);
+                }
             }
         }
-        activeTraps.clear();
-        if (soeiInvisiblePower != null) {
-            soeiInvisiblePower.reset(player);
-            soeiInvisiblePower = null;
+
+        SoeiInvisiblePower power = soeiInvisiblePowers.remove(pl);
+        if (power != null && player != null) {
+            power.reset(player);
         }
+
         if (player != null && player.isOnline()) {
             player.removePotionEffect(PotionEffectType.INVISIBILITY);
         }
-        usedThread = 0;
+
+        usedThreads.remove(pl);
     }
 }

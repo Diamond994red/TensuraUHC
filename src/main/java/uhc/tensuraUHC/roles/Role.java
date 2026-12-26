@@ -168,6 +168,8 @@ public abstract class Role implements Listener {
         return (seconds > 0) ? String.format("%d min %d s", minutes, seconds) : minutes + " min";
     }
 
+    public abstract void onEpisodeEnd(Player player);
+
     public void reset(UUID player) {
         Player pl = Bukkit.getPlayer(player);
         if (pl != null && pl.isOnline()) {

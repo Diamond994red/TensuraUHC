@@ -1,6 +1,7 @@
 package uhc.tensuraUHC.managers;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.roles.Role;
@@ -25,90 +26,92 @@ public class RoleManager {
         registerRoles();
     }
 
-    /**
-     * Enregistre tous les rôles du plugin et leurs événements.
-     */
     private void registerRoles() {
+        // Ces instances servent de "modèles" (pour les menus, le nombre de rôles, etc.)
+        // On enregistre les events UNE SEULE FOIS ici pour ne pas dupliquer les listeners
         addRole(new ShizuRole(main));
         addRole(new YuukiRole(main));
         addRole(new LimuleRole(main));
-        addRole(new SoeiRole((main)));
+        addRole(new SoeiRole(main));
         addRole(new RudraRole(main));
         addRole(new KondouRole(main));
         addRole(new ClaymanRole(main));
         addRole(new MilimRole(main));
     }
 
-    /**
-     * Ajoute un rôle et enregistre ses Listener Bukkit.
-     */
     public void addRole(Role role) {
         roles.add(role);
-        Bukkit.getPluginManager().registerEvents(role, main);
     }
 
     /**
-     * Distribue aléatoirement les rôles configurés aux joueurs.
+     * Crée une nouvelle instance indépendante d'un rôle et enregistre ses événements.
      */
-    public void distributeRoles(List<UUID> players) {
-        if (players.isEmpty() || roles.isEmpty()) return;
+    private Role createRoleInstance(Role template) {
+        try {
+            Role instance = template.getClass().getConstructor(TensuraUHC.class).newInstance(main);
+            Bukkit.getPluginManager().registerEvents(instance, main);
+            return instance;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return template; // Fallback si le constructeur n'est pas trouvé
+        }
+    }
 
-        // 1. Construit le pool de rôles actifs selon le nombre d'exemplaires défini
+    public void distributeRoles(List<UUID> players) {
+        if (players == null || players.isEmpty() || roles.isEmpty()) return;
+
         List<Role> activePool = new ArrayList<>();
         for (Role role : roles) {
-            for (int i = 0; i < role.getCount(); i++) {
+            int count = Math.max(0, role.getCount());
+            for (int i = 0; i < count; i++) {
                 activePool.add(role);
             }
         }
 
-        // Si aucun rôle n'a été sélectionné dans le GUI (count = 0 partout)
         if (activePool.isEmpty()) {
             Bukkit.broadcastMessage("§c[TensuraUHC] Aucun rôle n'a été activé dans la composition !");
             return;
         }
 
-        // 2. Mélange aléatoire des rôles et des joueurs
+        List<UUID> shuffledPlayers = new ArrayList<>(players);
         Collections.shuffle(activePool);
-        Collections.shuffle(players);
+        Collections.shuffle(shuffledPlayers);
 
-        // 3. Distribution aux joueurs
-        for (int i = 0; i < players.size(); i++) {
-            // Reboucle sur la liste si le nombre de joueurs est supérieur au nombre de rôles configurés
-            Role roleToGive = activePool.get(i % activePool.size());
-            assignRole(Bukkit.getPlayer(players.get(i)), roleToGive);
-            currentPlayerRoles.put(players.get(i), roleToGive);
-            if (roleToGive instanceof YuukiRole)
-            {
-                Bukkit.getPlayer(players.get(i)).setMaxHealth(26.0);
-            }
-            else
-            {
-                Bukkit.getPlayer(players.get(i)).setMaxHealth(20.0);
+        for (int i = 0; i < shuffledPlayers.size(); i++) {
+            UUID uuid = shuffledPlayers.get(i);
+            Player player = Bukkit.getPlayer(uuid);
+            if (player == null || !player.isOnline()) continue;
+
+            Role roleTemplate = activePool.get(i % activePool.size());
+            // On crée une instance UNIQUE pour ce joueur
+            Role uniqueRoleInstance = createRoleInstance(roleTemplate);
+            assignRole(player, uniqueRoleInstance);
+
+            double maxHealth = (uniqueRoleInstance instanceof YuukiRole) ? 26.0 : 20.0;
+            player.setMaxHealth(maxHealth);
+            if (player.getHealth() > maxHealth) {
+                player.setHealth(maxHealth);
             }
         }
     }
 
-    /**
-     * Assigne un rôle spécifique à un joueur.
-     */
     public void assignRole(Player player, Role role) {
-        playerRoles.put(player.getUniqueId(), role);
+        if (player == null || role == null) return;
+        UUID uuid = player.getUniqueId();
+        playerRoles.put(uuid, role);
+        currentPlayerRoles.put(uuid, role);
         role.giveRole(player);
     }
-    public Role getRole(UUID pl)
-    {
+
+    public Role getRole(UUID pl) {
         return playerRoles.get(pl);
     }
-    /**
-     * Retire le rôle d'un joueur.
-     */
+
     public void removeRole(UUID player) {
         playerRoles.remove(player);
+        currentPlayerRoles.remove(player);
     }
 
-    /**
-     * Récupère le rôle d'un joueur.
-     */
     public Role getPlayerRole(UUID player) {
         return playerRoles.get(player);
     }
@@ -123,16 +126,12 @@ public class RoleManager {
             if (uuid == null) continue;
 
             Player p = Bukkit.getPlayer(uuid);
-            // On vérifie que le joueur est bien en ligne et vivant
-            if (p != null && p.isOnline() && !p.isDead()) {
-                Role role = main.getRoleManager().getPlayerRole(uuid);
-
+            if (p != null && p.isOnline() && !p.isDead() && p.getGameMode() != GameMode.SPECTATOR) {
+                Role role = playerRoles.get(uuid);
                 if (role != null && role.getCamp() != null) {
                     if (role.getCamp() == Role.Camp.SOLITAIRE) {
-                        // Chaque solitaire compte comme 1 camp indépendant
                         solitairesCount++;
                     } else {
-                        // Les camps normaux sont regroupés (1 seul compte par camp unique)
                         activeCamps.add(role.getCamp());
                     }
                 }
@@ -146,15 +145,15 @@ public class RoleManager {
         Role currentRole = getPlayerRole(player);
         return currentRole != null && currentRole.equals(role);
     }
-    public boolean hasRole(UUID player)
-    {
+
+    public boolean hasRole(UUID player) {
         return getPlayerRole(player) != null;
     }
 
     public String getCampMessage(Role.Camp camp, Map<Role.Camp, String> messages) {
         if (camp == null || messages == null) return "";
-        // Retourne le message correspondant au camp, ou une chaîne vide par défaut
-        return messages.getOrDefault(camp, "");
+        String msg = messages.get(camp);
+        return msg != null ? msg : "";
     }
 
     public Role getRoleByName(String name) {
@@ -175,13 +174,16 @@ public class RoleManager {
     }
 
     public Role.Camp FinalCamp() {
-        Role.Camp aliveCamp = null;
-        for (UUID player : main.getGameManager().GetActivePlayers()) {
-
-            aliveCamp = main.getRoleManager().getPlayerRole(player).getCamp();
-            break;
+        for (UUID uuid : main.getGameManager().getActivePlayers()) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null && p.isOnline() && !p.isDead() && p.getGameMode() != GameMode.SPECTATOR) {
+                Role role = playerRoles.get(uuid);
+                if (role != null && role.getCamp() != null) {
+                    return role.getCamp();
+                }
+            }
         }
-        return aliveCamp;
+        return null;
     }
 
     public Map<UUID, Role> getcurrentPlayerRoles() {

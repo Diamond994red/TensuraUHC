@@ -18,18 +18,24 @@ import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.powers.IfritPower;
 import uhc.tensuraUHC.roles.Role;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 public class ShizuRole extends Role {
-    private final IfritPower ifritPower;
+    // Chaque joueur Shizue a désormais son propre état isolé par son UUID
+    private final Map<UUID, IfritPower> ifritPowers = new HashMap<>();
+    private final Map<UUID, Integer> currentLimuleTimes = new HashMap<>();
+    private final Map<UUID, Integer> totalLimuleTimes = new HashMap<>();
+    private final Map<UUID, Boolean> campChangedMap = new HashMap<>();
+    private final Map<UUID, Role> linkedLimuleRoles = new HashMap<>();
+    private final Map<UUID, Camp> linkedLimulePreviousCamps = new HashMap<>();
 
     public ShizuRole(TensuraUHC main) {
         super(main, "Shizue", Camp.SOLITAIRE, "Maîtresse des flammes, vous recevez un livre Flame et Fire Aspect.\n" +
                 "Ancienne héroïne légendaire, vous portez en vous le fardeau d'" + ChatColor.GOLD + "Ifrit.\n" + ChatColor.GRAY +
                 "Vous possédez un lien d'âme unique avec " + ChatColor.GREEN + "Limule.\n" + ChatColor.GRAY +
                 "Si vous restez 15 minutes (cumulées) à côté de lui, vous devrez alors gagner avec lui et ses alliés.");
-
-        this.ifritPower = new IfritPower(main);
 
         addPassiveEffect(PotionEffectType.FIRE_RESISTANCE, 0);
         addPassiveEffect(PotionEffectType.SPEED, 0);
@@ -51,8 +57,16 @@ public class ShizuRole extends Role {
 
     @Override
     public void giveRole(Player player) {
-        // Nettoie les anciennes tâches et réinitialise l'état avant d'en donner un nouveau
-        reset(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+
+        // Nettoie uniquement les données de CE joueur
+        reset(uuid);
+
+        // Initialise son propre pouvoir Ifrit et ses compteurs
+        ifritPowers.put(uuid, new IfritPower(main));
+        currentLimuleTimes.put(uuid, 0);
+        totalLimuleTimes.put(uuid, 0);
+        campChangedMap.put(uuid, false);
 
         getItemsToGive().clear();
 
@@ -75,15 +89,25 @@ public class ShizuRole extends Role {
         addItem(flame);
         addItem(IfritPower.createItem());
 
-        // On lance la tâche uniquement après avoir réinitialisé
         startProximityCheck(player);
         super.giveRole(player);
+    }
+
+    @Override
+    public void onEpisodeEnd(Player player) {
+        if (player != null && player.isOnline()) {
+            UUID uuid = player.getUniqueId();
+            int time = currentLimuleTimes.getOrDefault(uuid, 0);
+            player.sendMessage(ChatColor.GREEN + "Vous êtes restée " + formatTime(time) + " avec Limule cet épisode.");
+            currentLimuleTimes.put(uuid, 0);
+        }
     }
 
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
         Player player = event.getPlayer();
-        if (!main.getRoleManager().hasRole(player.getUniqueId(), this)) return;
+        UUID uuid = player.getUniqueId();
+        if (!main.getRoleManager().hasRole(uuid, this)) return;
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
         ItemStack item = event.getItem();
@@ -91,16 +115,22 @@ public class ShizuRole extends Role {
 
         if (item.getType() == Material.NETHER_STAR && (ChatColor.RED + "Ifrit").equals(item.getItemMeta().getDisplayName())) {
             event.setCancelled(true);
-            ifritPower.activate(player);
+            IfritPower power = ifritPowers.get(uuid);
+            if (power != null) {
+                power.activate(player);
+            }
         }
     }
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
-        if (main.getRoleManager().hasRole(victim.getUniqueId(), this)) return;
-        {
-            ifritPower.reset(victim);
+        UUID uuid = victim.getUniqueId();
+        if (!main.getRoleManager().hasRole(uuid, this)) return;
+
+        IfritPower power = ifritPowers.get(uuid);
+        if (power != null) {
+            power.reset(victim);
         }
     }
 
@@ -108,22 +138,30 @@ public class ShizuRole extends Role {
     public void reset(UUID pl) {
         Player player = Bukkit.getPlayer(pl);
 
+        // Restaure le camp de Limule si CE joueur Shizue l'avait basculé vers Camp.SHIZUE
+        Role linkedRole = linkedLimuleRoles.remove(pl);
+        Camp prevCamp = linkedLimulePreviousCamps.remove(pl);
+        if (linkedRole != null && prevCamp != null) {
+            linkedRole.setCamp(prevCamp);
+        }
+
+        currentLimuleTimes.remove(pl);
+        totalLimuleTimes.remove(pl);
+        campChangedMap.remove(pl);
+
         // Annule la tâche Bukkit enregistrée dans Role via cancelAllTasks(UUID)
         super.reset(pl);
 
-        if (player != null) {
-            ifritPower.reset(player);
+        IfritPower power = ifritPowers.remove(pl);
+        if (player != null && power != null) {
+            power.reset(player);
         }
     }
 
     private void startProximityCheck(Player initialPlayer) {
-        UUID playerUUID = initialPlayer.getUniqueId(); // Stocker l'UUID
+        UUID playerUUID = initialPlayer.getUniqueId();
 
         BukkitTask proximityTask = new BukkitRunnable() {
-            int limuleTime = 0;
-            int CurrentLimuleTime = 0;
-            boolean campChanged = false;
-
             @Override
             public void run() {
                 Player player = Bukkit.getPlayer(playerUUID);
@@ -133,48 +171,56 @@ public class ShizuRole extends Role {
                 }
                 if (player == null || !player.isOnline()) return;
 
-                if (!campChanged) {
+                if (!campChangedMap.getOrDefault(playerUUID, false)) {
+                    Player matchedLimule = null;
+                    Role matchedLimuleRole = null;
+
                     for (Player nearby : player.getWorld().getPlayers()) {
                         if (nearby.equals(player)) continue;
-
-                        if (!nearby.getWorld().equals(player.getWorld())) continue;
-
-                        if (nearby.getLocation().distance(player.getLocation()) > 15) continue;
+                        if (nearby.getLocation().distanceSquared(player.getLocation()) > 15 * 15) continue;
 
                         Role nearbyRole = main.getRoleManager().getPlayerRole(nearby.getUniqueId());
-                        if (nearbyRole == null) continue;
+                        if (nearbyRole != null && "Limule".equals(nearbyRole.getName())) {
+                            matchedLimule = nearby;
+                            matchedLimuleRole = nearbyRole;
+                            break;
+                        }
+                    }
 
-                        if (nearbyRole.getName().equals("Limule")) {
-                            limuleTime++;
-                            CurrentLimuleTime++;
-                            if (limuleTime >= 60 * 2) { // remettre à 15 * 60
-                                if (nearbyRole.getCamp() == Camp.LIMULE) {
-                                    setCamp(Camp.LIMULE);
-                                    for (Player pl : player.getWorld().getPlayers()) {
-                                        Role plRole = main.getRoleManager().getPlayerRole(pl.getUniqueId());
-                                        if (plRole != null && plRole.getCamp() == Camp.LIMULE) {
-                                            pl.sendMessage(ChatColor.GOLD + "Shizue" + ChatColor.GREEN + " est devenue votre coéquipière !");
-                                        }
+                    if (matchedLimule != null) {
+                        int total = totalLimuleTimes.getOrDefault(playerUUID, 0) + 1;
+                        int episode = currentLimuleTimes.getOrDefault(playerUUID, 0) + 1;
+
+                        totalLimuleTimes.put(playerUUID, total);
+                        currentLimuleTimes.put(playerUUID, episode);
+
+                        if (total >= 15 * 60) {
+                            campChangedMap.put(playerUUID, true);
+
+                            if (matchedLimuleRole.getCamp() == Camp.LIMULE) {
+                                setCamp(Camp.LIMULE);
+                                for (Player pl : Bukkit.getOnlinePlayers()) {
+                                    Role plRole = main.getRoleManager().getPlayerRole(pl.getUniqueId());
+                                    if (plRole != null && plRole.getCamp() == Camp.LIMULE) {
+                                        pl.sendMessage(ChatColor.GOLD + player.getName() + " (Shizue)" + ChatColor.GREEN + " est devenue votre coéquipière !");
                                     }
-                                    player.sendMessage(ChatColor.GREEN + "Vous n'êtes plus seule...");
-                                    campChanged = true;
-                                } else if (nearbyRole.getCamp() == Camp.MONSTRES) {
-                                    setCamp(Camp.SHIZUE);
-                                    nearby.sendMessage(ChatColor.GOLD + "Shizue" + ChatColor.GREEN + " est devenue votre seule coéquipière !");
-                                    player.sendMessage(ChatColor.GREEN + "Vous n'êtes plus seule...");
-                                    nearbyRole.setCamp(Camp.SHIZUE);
-                                    campChanged = true;
                                 }
+                                player.sendMessage(ChatColor.GREEN + "Vous n'êtes plus seule...");
+                            } else if (matchedLimuleRole.getCamp() == Camp.MONSTRES) {
+                                linkedLimuleRoles.put(playerUUID, matchedLimuleRole);
+                                linkedLimulePreviousCamps.put(playerUUID, matchedLimuleRole.getCamp());
+
+                                setCamp(Camp.SHIZUE);
+                                matchedLimuleRole.setCamp(Camp.SHIZUE);
+                                matchedLimule.sendMessage(ChatColor.GOLD + player.getName() + " (Shizue)" + ChatColor.GREEN + " est devenue votre seule coéquipière !");
+                                player.sendMessage(ChatColor.GREEN + "Vous n'êtes plus seule...");
                             }
                         }
                     }
                 }
-                if (main.getGameManager().getSecondsInEpisode() +1 == main.getEpisodeLengthSeconds()) { //Pour être sûr de son activation (se déroule juste avant l'épisode suivant)
-                    player.sendMessage(ChatColor.GREEN + "Vous êtes restée " + formatTime(CurrentLimuleTime) + " avec Limule cet épisode.");
-                    CurrentLimuleTime = 0;
-                }
             }
         }.runTaskTimer(main, 0L, 20L);
-        addTask(playerUUID, "ShizueLimule",proximityTask);
+
+        addTask(playerUUID, "ShizueLimule", proximityTask);
     }
 }

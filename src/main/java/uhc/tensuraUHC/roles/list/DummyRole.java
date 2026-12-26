@@ -41,6 +41,11 @@ public class DummyRole extends Role {
         super.giveRole(player);
     }
 
+    @Override
+    public void onEpisodeEnd(Player player) {
+
+    }
+
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();

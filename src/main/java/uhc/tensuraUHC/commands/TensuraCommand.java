@@ -13,6 +13,7 @@ import uhc.tensuraUHC.roles.list.SoloCamp.YuukiRole;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 public class TensuraCommand implements CommandExecutor {
 
@@ -105,7 +106,8 @@ public class TensuraCommand implements CommandExecutor {
     }
 
     private void handleChoisirCommand(Player player) {
-        Role playerRole = main.getRoleManager().getPlayerRole(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        Role playerRole = main.getRoleManager().getPlayerRole(uuid);
 
         if (!(playerRole instanceof YuukiRole)) {
             player.sendMessage(ChatColor.RED + "Vous ne pouvez pas exécuter cette commande.");
@@ -113,9 +115,10 @@ public class TensuraCommand implements CommandExecutor {
         }
 
         YuukiRole yuuki = (YuukiRole) playerRole;
+        String fakeRole = yuuki.getFakeRoleName(uuid);
 
-        if (yuuki.getFakeRoleName() != null) {
-            player.sendMessage(ChatColor.RED + "Vous avez déjà choisi votre rôle de façade (" + yuuki.getFakeRoleName() + ") !");
+        if (fakeRole != null) {
+            player.sendMessage(ChatColor.RED + "Vous avez déjà choisi votre rôle de façade (" + fakeRole + ") !");
             return;
         }
 
@@ -123,7 +126,8 @@ public class TensuraCommand implements CommandExecutor {
     }
 
     private void handleClaimCommand(Player player) {
-        Role playerRole = main.getRoleManager().getPlayerRole(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        Role playerRole = main.getRoleManager().getPlayerRole(uuid);
 
         if (!(playerRole instanceof YuukiRole)) {
             player.sendMessage(ChatColor.RED + "Vous ne pouvez pas exécuter cette commande.");
@@ -131,19 +135,28 @@ public class TensuraCommand implements CommandExecutor {
         }
 
         YuukiRole yuuki = (YuukiRole) playerRole;
-        List<ItemStack> powers = yuuki.getClaimedPowers();
+        List<ItemStack> powers = yuuki.getClaimedPowers(uuid);
 
         if (powers.isEmpty()) {
             player.sendMessage(ChatColor.RED + "Vous n'avez aucun pouvoir ou item à réclamer pour le moment.");
             return;
         }
 
+        List<ItemStack> remaining = new ArrayList<>();
         for (ItemStack item : powers) {
-            player.getInventory().addItem(item);
+            remaining.addAll(player.getInventory().addItem(item).values());
         }
 
-        player.sendMessage(ChatColor.GOLD + "[Yuuki - Mammon] " + ChatColor.GREEN + "Vous avez récupéré " + powers.size() + " item(s)/pouvoir(s) de vos victimes !");
+        int givenCount = powers.size() - remaining.size();
         powers.clear();
+        powers.addAll(remaining);
+
+        if (givenCount > 0) {
+            player.sendMessage(ChatColor.GOLD + "[Yuuki - Mammon] " + ChatColor.GREEN + "Vous avez récupéré " + givenCount + " item(s)/pouvoir(s) de vos victimes !");
+        }
+        if (!remaining.isEmpty()) {
+            player.sendMessage(ChatColor.RED + "Inventaire plein ! " + remaining.size() + " item(s) restent à récupérer avec /tr claim.");
+        }
     }
 
     private void sendHelp(Player player) {

@@ -57,7 +57,7 @@ public class ScoreboardManager {
         obj.getScore(ChatColor.YELLOW + "Cycle : " + (main.isDay() ? ChatColor.GOLD + "Jour" : ChatColor.DARK_BLUE + "Nuit")).setScore(5);
         obj.getScore(ChatColor.YELLOW + "Kills : " + ChatColor.RED + kills).setScore(4);
         obj.getScore(ChatColor.YELLOW + "PvP : " + (main.getGameManager().isPvpActive() ? ChatColor.GREEN + "Oui" : ChatColor.RED + "Non")).setScore(3);
-        obj.getScore(ChatColor.YELLOW + "Joueurs : " + ChatColor.WHITE + main.getGameManager().GetTotalAlivePlayers()).setScore(2);
+        obj.getScore(ChatColor.YELLOW + "Joueurs : " + ChatColor.WHITE + main.getGameManager().getTotalAlivePlayers()).setScore(2);
         obj.getScore(ChatColor.GRAY + "-------------------").setScore(1);
     }
 

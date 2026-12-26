@@ -7,11 +7,9 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-
 import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.roles.Role;
 
@@ -19,19 +17,35 @@ import java.util.*;
 
 public class ClaymanRole extends Role implements Listener {
 
+    private static ClaymanRole primaryInstance = null;
+
+    // Cible unique partagée entre tous les Clayman
+    private static UUID currentTargetUUID = null;
+
     private final Map<UUID, Long> targetCooldowns = new HashMap<>();
-    private final Map<UUID, Integer> clownKillReductions = new HashMap<>(); // Stocke la réduction de conversion appliquée
-    private UUID currentTargetUUID = null;
+    private final Map<UUID, Integer> clownKillReductions = new HashMap<>();
 
     public ClaymanRole(TensuraUHC main) {
         super(main, "Clayman", Camp.CLOWNS,
                 "Vous êtes le leader des clowns. " +
                         "Vous désignez des cibles à éliminer pour étendre votre influence et renforcer vos sbires.");
 
+        if (primaryInstance == null) {
+            primaryInstance = this;
+        }
+
         addPassiveEffect(PotionEffectType.INCREASE_DAMAGE, 0); // Force I
         addPower("Marionnettiste (/tr clown <pseudo>)", "Désigne une cible toutes les 20 minutes. Tous les Clowns infligent +20% de dégâts et subissent -10% de dégâts face à elle.");
         addPower("Chat des Clowns (/tr clownchat <message>)", "Communiquez discrètement avec l'ensemble des membres du camp des Clowns.");
         addPower("Règne de Terreur", "Obtenez un effet de Résistance I dès que vous atteignez 3 éliminations.");
+    }
+
+    private boolean isPrimary() {
+        return primaryInstance == this;
+    }
+
+    public static void clearGlobalTarget() {
+        currentTargetUUID = null;
     }
 
     @Override
@@ -44,7 +58,7 @@ public class ClaymanRole extends Role implements Listener {
                     sender.sendMessage(ChatColor.DARK_BLUE + "- " + ChatColor.AQUA + p.getName());
                 }
             }
-        }, 1L); // 1L = 1 tick de délai
+        }, 1L);
     }
 
     @Override
@@ -55,18 +69,27 @@ public class ClaymanRole extends Role implements Listener {
         checkKillsForEffects(player);
     }
 
+    @Override
+    public void onEpisodeEnd(Player player) {
+
+    }
+
     @EventHandler
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
         String message = event.getMessage();
         String[] args = message.split(" ");
 
-        // Gestion de /tr clown <pseudo>
+        // Gestion de /tr clown <pseudo> (propre à CETTE instance / CE Clayman)
         if (args[0].equalsIgnoreCase("/tr") && args.length >= 2 && args[1].equalsIgnoreCase("clown")) {
+            if (!main.getRoleManager().hasRole(player.getUniqueId(), this)) return;
             event.setCancelled(true);
 
-            if (!main.getRoleManager().hasRole(player.getUniqueId(), this)) {
-                player.sendMessage(ChatColor.RED + "Vous n'avez pas la permission d'utiliser cette commande.");
+            // Vérifie si une cible est déjà désignée par n'importe quel Clayman
+            if (currentTargetUUID != null) {
+                Player existingTarget = Bukkit.getPlayer(currentTargetUUID);
+                String targetName = (existingTarget != null) ? existingTarget.getName() : "un joueur";
+                player.sendMessage(ChatColor.RED + "Une cible est déjà désignée (" + targetName + ") !");
                 return;
             }
 
@@ -77,10 +100,10 @@ public class ClaymanRole extends Role implements Listener {
 
             long currentTime = System.currentTimeMillis();
             long lastUsed = targetCooldowns.getOrDefault(player.getUniqueId(), 0L);
-            long cooldownTime = 20 * 60 * 1000; // 20 minutes
+            long cooldownTime = 20 * 60 * 1000L;
 
             if (currentTime - lastUsed < cooldownTime) {
-                long remainingSeconds = (cooldownTime - (currentTime - lastUsed)) / 1000;
+                long remainingSeconds = (cooldownTime - (currentTime - lastUsed)) / 1000L;
                 player.sendMessage(ChatColor.RED + "Vous devez attendre " + formatTime((int) remainingSeconds) + " avant de re-désigner une cible.");
                 return;
             }
@@ -104,8 +127,8 @@ public class ClaymanRole extends Role implements Listener {
             return;
         }
 
-        // Gestion de /tr clownchat <message>
-        if (args[0].equalsIgnoreCase("/tr") && args.length >= 2 && args[1].equalsIgnoreCase("clownchat")) {
+        // Gestion de /tr clownchat <message> (exécuté une seule fois via l'instance principale)
+        if (isPrimary() && args[0].equalsIgnoreCase("/tr") && args.length >= 2 && args[1].equalsIgnoreCase("clownchat")) {
             event.setCancelled(true);
 
             Role role = main.getRoleManager().getRole(player.getUniqueId());
@@ -126,9 +149,8 @@ public class ClaymanRole extends Role implements Listener {
 
     @EventHandler
     public void onEntityDamageByEntity(EntityDamageByEntityEvent event) {
-        if (currentTargetUUID == null) return;
+        if (!isPrimary() || currentTargetUUID == null) return;
 
-        // Augmentation des dégâts infligés à la cible par les Clowns (+20%)
         if (event.getEntity() instanceof Player && event.getDamager() instanceof Player) {
             Player victim = (Player) event.getEntity();
             Player attacker = (Player) event.getDamager();
@@ -140,7 +162,6 @@ public class ClaymanRole extends Role implements Listener {
                 }
             }
 
-            // Réduction des dégâts reçus de la cible par les Clowns (-10%)
             if (attacker.getUniqueId().equals(currentTargetUUID)) {
                 Role victimRole = main.getRoleManager().getRole(victim.getUniqueId());
                 if (victimRole != null && victimRole.getCamp() == Camp.CLOWNS) {
@@ -157,36 +178,33 @@ public class ClaymanRole extends Role implements Listener {
 
         if (killer == null) return;
 
-        Role killerRole = main.getRoleManager().getRole(killer.getUniqueId());
-
-        if (killerRole instanceof ClaymanRole) {
+        UUID killerUUID = killer.getUniqueId();
+        if (main.getRoleManager().hasRole(killerUUID, this)) {
             checkKillsForEffects(killer);
         }
 
-        // Traitement de la cible désignée
-        if (currentTargetUUID != null && victim.getUniqueId().equals(currentTargetUUID)) {
-            if (killerRole != null && killerRole.getCamp() == Camp.CLOWNS) {
+        if (!isPrimary()) return;
 
+        if (currentTargetUUID != null && victim.getUniqueId().equals(currentTargetUUID)) {
+            Role killerRole = main.getRoleManager().getRole(killerUUID);
+            if (killerRole != null && killerRole.getCamp() == Camp.CLOWNS) {
                 boolean isClayman = killerRole instanceof ClaymanRole;
                 int baseChance = isClayman ? 100 : 50;
 
-                int currentReduction = clownKillReductions.getOrDefault(killer.getUniqueId(), 0);
+                int currentReduction = clownKillReductions.getOrDefault(killerUUID, 0);
                 int finalChance = Math.max(0, baseChance - currentReduction);
 
-                clownKillReductions.put(killer.getUniqueId(), currentReduction + (isClayman ? 10 : 5));
+                clownKillReductions.put(killerUUID, currentReduction + (isClayman ? 10 : 5));
 
                 if (new Random().nextInt(100) < finalChance) {
                     Role victimRole = main.getRoleManager().getRole(victim.getUniqueId());
                     if (victimRole != null) {
-                        // 1. Conversion de camp
                         victimRole.setCamp(Camp.CLOWNS);
 
-                        // 2. Ré-inscription comme joueur actif
                         if (main.getGameManager() != null) {
-                            main.getGameManager().SetActivePlayer(victim.getUniqueId());
+                            main.getGameManager().addActivePlayer(victim.getUniqueId());
                         }
 
-                        // 3. Respawn & téléportation au tick suivant
                         Bukkit.getScheduler().runTask(main, () -> {
                             victim.spigot().respawn();
 
@@ -253,6 +271,5 @@ public class ClaymanRole extends Role implements Listener {
         }
         targetCooldowns.remove(pl);
         clownKillReductions.remove(pl);
-        currentTargetUUID = null;
     }
 }

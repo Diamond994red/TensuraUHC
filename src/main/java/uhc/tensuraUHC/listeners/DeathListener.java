@@ -8,6 +8,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import uhc.tensuraUHC.TensuraUHC;
+import uhc.tensuraUHC.managers.RoleManager;
 import uhc.tensuraUHC.roles.Role;
 
 import java.util.Random;
@@ -34,8 +35,10 @@ public class DeathListener implements Listener {
 
         Location deathLocation = victimPlayer.getLocation();
 
-        boolean rolesRevealed = (main.getGameManager() != null && main.getGameManager().GetRolesRevealed())
+        boolean rolesRevealed = (main.getGameManager() != null && main.getGameManager().isRolesRevealed())
                 || (main.getGameManager() != null && main.getGameManager().getTotalGameSeconds() >= main.GetRoleTime());
+
+        boolean realDeathHandled = false;
 
         if (rolesRevealed) {
             Role victimRole = main.getRoleManager().getPlayerRole(victim);
@@ -57,7 +60,8 @@ public class DeathListener implements Listener {
 
                 // Retrait des rôles et des joueurs actifs uniquement en cas de vraie mort
                 main.getRoleManager().removeRole(victim);
-                main.getGameManager().DeleteActivePlayer(victim);
+                main.getGameManager().removeActivePlayer(victim);
+                realDeathHandled = true;
             }
 
             // Le drop de la pomme dorée est maintenu
@@ -66,9 +70,16 @@ public class DeathListener implements Listener {
             }
         }
 
+        final boolean shouldCheckWin = realDeathHandled;
+
         Bukkit.getScheduler().runTask(main, () -> {
             Player p = Bukkit.getPlayer(victim);
-            if (p == null || !p.isOnline()) return;
+            if (p == null || !p.isOnline()) {
+                if (shouldCheckWin) {
+                    checkWinCondition();
+                }
+                return;
+            }
 
             Role currentRole = main.getRoleManager().getPlayerRole(victim);
             boolean isClown = (currentRole != null && currentRole.getCamp() == Role.Camp.CLOWNS);
@@ -99,8 +110,27 @@ public class DeathListener implements Listener {
                 p.setGameMode(GameMode.SPECTATOR);
                 p.teleport(deathLocation);
                 p.sendMessage(ChatColor.RED + "[TensuraUHC] Vous êtes mort ! Vous êtes désormais en mode spectateur.");
+
+                if (shouldCheckWin) {
+                    checkWinCondition();
+                }
             }
         });
+    }
+
+    private void checkWinCondition() {
+        if (main.getGameManager() == null || !main.isGameStarted()) return;
+        if (!main.getGameManager().isRolesRevealed()) return;
+
+        RoleManager roleManager = main.getRoleManager();
+        int aliveCamps = roleManager.getAliveCampsCount(main.getGameManager().getActivePlayers());
+
+        if (aliveCamps <= 1) {
+            Role.Camp finalCamp = roleManager.FinalCamp();
+            if (finalCamp != null) {
+                main.getGameManager().winGame(finalCamp);
+            }
+        }
     }
 
     private Location getRandomRespawnLocation(World world, int minRadius, int maxRadius) {

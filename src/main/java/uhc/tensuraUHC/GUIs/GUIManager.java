@@ -484,12 +484,13 @@ public class GUIManager {
                     continue;
                 }
 
-                boolean active = role.isEnabled();
-                int count = role.getCount();
+                int count = Math.max(0, role.getCount());
+                boolean active = count > 0;
                 ChatColor nameColor = active ? ChatColor.GREEN : ChatColor.GRAY;
-                int itemAmount = Math.max(1, count);
+                int itemAmount = active ? Math.min(64, count) : 1;
+                short dyeData = active ? (short) 10 : (short) 8; // 10 = vert citron, 8 = gris
 
-                ItemStack item = new ItemStack(Material.INK_SACK, itemAmount, (short) (active ? 10 : 8));
+                ItemStack item = new ItemStack(Material.INK_SACK, itemAmount, dyeData);
                 ItemMeta meta = item.getItemMeta();
                 if (meta != null) {
                     meta.setDisplayName(nameColor + role.getName());
@@ -519,9 +520,22 @@ public class GUIManager {
                     ChatColor.RED, ChatColor.GOLD, ChatColor.YELLOW, ChatColor.GREEN,
                     ChatColor.AQUA, ChatColor.BLUE, ChatColor.LIGHT_PURPLE, ChatColor.WHITE
             };
+            short[] woolData = {
+                    14, // RED
+                    1,  // GOLD (Orange)
+                    4,  // YELLOW
+                    5,  // GREEN (Lime)
+                    3,  // AQUA (Light Blue)
+                    11, // BLUE
+                    2,  // LIGHT_PURPLE (Magenta)
+                    0   // WHITE
+            };
+
             for (int i = 0; i < colors.length; i++) {
                 ChatColor c = colors[i];
-                gui.setItem(i, createItem(Material.WOOL, c + "Couleur " + c.name(), Collections.singletonList(c.toString())));
+                ItemStack item = createItem(Material.WOOL, c + "Couleur " + c.name(), Collections.singletonList(c.toString()));
+                item.setDurability(woolData[i]);
+                gui.setItem(i, item);
             }
             return new ColorPickerMenu(main, targets, gui);
         });

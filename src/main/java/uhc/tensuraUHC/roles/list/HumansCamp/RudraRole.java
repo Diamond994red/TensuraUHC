@@ -4,10 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.Action;
-import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
@@ -15,20 +12,19 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.scoreboard.DisplaySlot;
-import org.bukkit.scoreboard.Objective;
-import org.bukkit.scoreboard.Scoreboard;
 import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.roles.Role;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 public class RudraRole extends Role {
 
-    private boolean isSomeoneDead = false;
+    // État isolé par joueur pour supporter plusieurs Rudra dans une même partie
+    private final Map<UUID, Boolean> someoneDeadMap = new HashMap<>();
 
     public RudraRole(TensuraUHC main) {
-
         super(main, "Rudra", Camp.HUMAINS, "Empereur suprême de l'Empire d'Orient et Premier Héros, " +
                 "vous tirez votre force de la survie de vos sujets.");
     }
@@ -38,13 +34,12 @@ public class RudraRole extends Role {
         StringBuilder str = new StringBuilder();
 
         if (main.getGameManager() != null && main.getRoleManager() != null) {
-            for (UUID pl : main.getGameManager().GetActivePlayers()) {
+            for (UUID pl : main.getGameManager().getActivePlayers()) {
                 Role role = main.getRoleManager().getPlayerRole(pl);
 
                 if (role != null && role.getCamp() == Camp.HUMAINS) {
                     Player target = Bukkit.getPlayer(pl);
 
-                    // On vérifie explicitement si le joueur est en ligne avant d'accéder à ses méthodes
                     if (target != null && target.isOnline()) {
                         str.append(" ").append(target.getName());
                     }
@@ -52,16 +47,23 @@ public class RudraRole extends Role {
             }
         }
 
-        sender.sendMessage(ChatColor.AQUA +  "Liste des humains : " + str);
+        sender.sendMessage(ChatColor.AQUA + "Liste des humains : " + str);
     }
 
     @Override
     public void giveRole(Player player) {
-        reset(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        reset(uuid);
         getItemsToGive().clear();
-        isSomeoneDead = true;
-        startHumainLeftCheck(player.getUniqueId());
+
+        someoneDeadMap.put(uuid, true);
+        startHumainLeftCheck(uuid);
         super.giveRole(player);
+    }
+
+    @Override
+    public void onEpisodeEnd(Player player) {
+
     }
 
     @EventHandler
@@ -78,38 +80,49 @@ public class RudraRole extends Role {
     public void onDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
 
-        // Active la mise à jour des effets si un joueur de la partie meurt
-        if (main.getGameManager() != null && main.getGameManager().GetActivePlayers().contains(victim.getUniqueId())) {
-            isSomeoneDead = true;
+        if (main.getGameManager() != null && main.getGameManager().getActivePlayers().contains(victim.getUniqueId())) {
+            for (UUID uuid : someoneDeadMap.keySet()) {
+                if (main.getRoleManager().hasRole(uuid, this)) {
+                    someoneDeadMap.put(uuid, true);
+                }
+            }
         }
     }
 
     @Override
     public void reset(UUID pl) {
         Player player = Bukkit.getPlayer(pl);
-        // 3. Appel de la méthode parente (annule les tâches Bukkit et réinitialise le camp)
+        someoneDeadMap.remove(pl);
+
+        if (player != null && player.isOnline()) {
+            player.removePotionEffect(PotionEffectType.DAMAGE_RESISTANCE);
+        }
+
         super.reset(pl);
     }
 
     void startHumainLeftCheck(UUID pl) {
-
         BukkitTask humanTask = new BukkitRunnable() {
             @Override
             public void run() {
-                Player player = Bukkit.getPlayer(pl);
+                if (!main.getRoleManager().hasRole(pl, RudraRole.this)) {
+                    cancel();
+                    return;
+                }
 
+                Player player = Bukkit.getPlayer(pl);
                 if (player == null || !player.isOnline()) {
                     return;
                 }
-                if (!main.getRoleManager().hasRole(pl, RudraRole.this)) {
-                    cancel();
+
+                if (!someoneDeadMap.getOrDefault(pl, false)) {
                     return;
                 }
 
                 int humanCount = 0;
 
                 if (main.getGameManager() != null && main.getRoleManager() != null) {
-                    for (UUID pls : main.getGameManager().GetActivePlayers()) {
+                    for (UUID pls : main.getGameManager().getActivePlayers()) {
                         Role role = main.getRoleManager().getPlayerRole(pls);
                         if (role != null && role.getCamp() == Camp.HUMAINS) {
                             humanCount++;
@@ -117,29 +130,23 @@ public class RudraRole extends Role {
                     }
                 }
 
-                // 1. Retrait des anciens effets enregistrés dans passiveEffects
-                for (PotionEffect effect : getPassiveEffects()) {
-                    player.removePotionEffect(effect.getType());
-                }
-
-                // Clear de la liste avant d'ajouter le nouveau niveau
+                // Retire l'ancienne Résistance uniquement pour CE Rudra
+                player.removePotionEffect(PotionEffectType.DAMAGE_RESISTANCE);
                 getPassiveEffects().clear();
 
-                // 2. Calcul et enregistrement du nouvel effet si des humains sont en vie
                 if (humanCount > 0) {
                     int cappedCount = Math.min(humanCount, 6);
                     int resLvl = cappedCount / 3;
 
-                    // addPassiveEffect() ajoute l'effet dans la liste passiveEffects
                     addPassiveEffect(PotionEffectType.DAMAGE_RESISTANCE, resLvl);
+                    for (PotionEffect effect : getPassiveEffects()) {
+                        player.addPotionEffect(effect);
+                    }
                 }
 
-                // 3. Application des nouveaux effets passifs au joueur
-                for (PotionEffect effect : getPassiveEffects()) {
-                    player.addPotionEffect(effect);
-                }
+                someoneDeadMap.put(pl, false);
             }
         }.runTaskTimer(main, 0L, 20L);
-        addTask(pl,"humains",humanTask);
+        addTask(pl, "humains", humanTask);
     }
 }

@@ -10,6 +10,8 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.scheduler.BukkitRunnable;
 import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.roles.Role;
+import uhc.tensuraUHC.roles.list.ClownsCamp.ClaymanRole;
+import uhc.tensuraUHC.roles.list.MonstersCamp.LimuleRole;
 import uhc.tensuraUHC.scenarios.Scenario;
 import uhc.tensuraUHC.scenarios.list.MasterLevelScenario;
 
@@ -19,45 +21,56 @@ public class GameManager {
 
     private final TensuraUHC main;
     private BukkitRunnable gameTask;
+
     private int currentEpisode = 1;
     private int secondsInEpisode = 0;
     private int totalGameSeconds = 0;
+
+    private boolean noDamageCleared = false;
     private boolean pvpActive = false;
+    private boolean finalHealDone = false;
+    private boolean rolesDistributed = false;
     private boolean roleRevealed = false;
-    public void SetRolesRevealed(boolean b) { this.roleRevealed = b; }
-    public boolean GetRolesRevealed() { return roleRevealed; }
-    public int GetTotalGameSeconds() { return totalGameSeconds; }
-    public int GetTotalAlivePlayers() {
-        int alivePlayer = 0;
-        if (!GetRolesRevealed()) {
-            alivePlayer = Bukkit.getOnlinePlayers().size();
-        }
-        else {
-            for (UUID player : GetActivePlayers())
-            {
-                if (main.getRoleManager().hasRole(player))
-                {
-                    alivePlayer++;
-                }
-            }
-        }
-        return alivePlayer;
-    }
-    List<UUID> activePlayers = new ArrayList<>();
-    public void SetActivePlayer(UUID players)
-    {
-        activePlayers.add(players);
-    }
-    public List<UUID> GetActivePlayers()
-    {
-        return activePlayers;
-    }
-    public void DeleteActivePlayer(UUID player)
-    {
-        activePlayers.remove(player);
-    }
+
+    private final List<UUID> activePlayers = new ArrayList<>();
+
     public GameManager(TensuraUHC main) {
         this.main = main;
+    }
+
+    public void setRolesRevealed(boolean revealed) {
+        this.roleRevealed = revealed;
+    }
+
+    public boolean isRolesRevealed() {
+        return roleRevealed;
+    }
+
+    public int getTotalAlivePlayers() {
+        if (!roleRevealed) {
+            return Bukkit.getOnlinePlayers().size();
+        }
+        int alive = 0;
+        for (UUID uuid : activePlayers) {
+            if (main.getRoleManager().hasRole(uuid)) {
+                alive++;
+            }
+        }
+        return alive;
+    }
+
+    public void addActivePlayer(UUID player) {
+        if (!activePlayers.contains(player)) {
+            activePlayers.add(player);
+        }
+    }
+
+    public List<UUID> getActivePlayers() {
+        return activePlayers;
+    }
+
+    public void removeActivePlayer(UUID player) {
+        activePlayers.remove(player);
     }
 
     public void startGame() {
@@ -65,58 +78,53 @@ public class GameManager {
             main.createGameWorld();
         }
 
-        // 1. Arrêt du timer précédent si la partie tournait déjà
-        if (gameTask != null) {
-            gameTask.cancel();
-            gameTask = null;
-        }
+        // 1. Arrêt du timer précédent
+        cancelTask();
 
         // 2. Réinitialisation globale de l'état du jeu
         main.resetMinedDiamonds();
         main.getKills().clear();
+        main.getNoDamagePlayers().clear();
+        main.getNoFallPlayer().clear();
+
         main.setGameStarted(true);
         main.setMeetupActive(false);
+
         this.currentEpisode = 1;
         this.secondsInEpisode = 0;
         this.totalGameSeconds = 0;
+        this.noDamageCleared = false;
         this.pvpActive = false;
+        this.finalHealDone = false;
+        this.rolesDistributed = false;
         this.roleRevealed = false;
 
-        // 3. Réinitialisation propre de TOUS les rôles enregistrés
+        // 3. Réinitialisation des rôles
         for (Role role : main.getRoleManager().getRoles()) {
             role.reset(null);
         }
-        // Nettoyage des maps d'attribution des rôles
         main.getRoleManager().getPlayerRoles().clear();
         main.getRoleManager().getcurrentPlayerRoles().clear();
 
         World world = main.getGameWorld();
-
-        // Utilisation de BorderManager au lancement de la partie
         main.getBorderManager().setupInitialBorder(world);
 
-        // Récupération dynamique des scénarios au lancement
-        Scenario masterLevel = main.getScenarioManager().getScenario("MasterLevel");
-        Scenario catEyes = main.getScenarioManager().getScenario("CatEyes");
+        Location spawn = new Location(world, 0.5, world.getHighestBlockYAt(0, 0) + 2, 0.5);
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.getInventory().clear();
+            p.getInventory().setArmorContents(null);
             p.setGameMode(GameMode.SURVIVAL);
             p.setMaxHealth(20.0);
             p.setHealth(20.0);
             p.setFoodLevel(20);
 
-            // Supprime proprement tous les effets de potion actifs du joueur
             for (PotionEffect effect : p.getActivePotionEffects()) {
                 p.removePotionEffect(effect.getType());
             }
 
-            int y = world.getHighestBlockYAt(0, 0) + 2;
-            p.teleport(new Location(world, 0, y, 0));
-
+            p.teleport(spawn);
             main.getNoDamagePlayers().add(p.getUniqueId());
-            main.getNoFallPlayer().clear();
-            p.getInventory().setArmorContents(null);
 
             if (main.getStarterKit() != null) {
                 p.getInventory().setContents(main.getStarterKit());
@@ -125,15 +133,16 @@ public class GameManager {
                 p.getInventory().setArmorContents(main.getStarterArmor());
             }
 
-            // Application du scénario MasterLevel au start
-            if (masterLevel != null && masterLevel.isEnabled()) {
-                ((MasterLevelScenario) masterLevel).applyToAll();
-            }
-
             p.updateInventory();
         }
 
-        // Activation de CatEyes pour tous les joueurs au start
+        // Scénarios au démarrage (hors boucle joueur pour éviter les appels répétés)
+        Scenario masterLevel = main.getScenarioManager().getScenario("MasterLevel");
+        if (masterLevel != null && masterLevel.isEnabled() && masterLevel instanceof MasterLevelScenario) {
+            ((MasterLevelScenario) masterLevel).applyToAll();
+        }
+
+        Scenario catEyes = main.getScenarioManager().getScenario("CatEyes");
         if (catEyes != null && catEyes.isEnabled()) {
             catEyes.setEnabled(true);
         }
@@ -147,11 +156,12 @@ public class GameManager {
     }
 
     private void startLoop() {
-        if (gameTask != null) gameTask.cancel();
+        cancelTask();
 
         activePlayers.clear();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getGameMode() == GameMode.SURVIVAL || player.getGameMode() == GameMode.ADVENTURE || player.getGameMode() == GameMode.CREATIVE) {
+            GameMode mode = player.getGameMode();
+            if (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE || mode == GameMode.CREATIVE) {
                 activePlayers.add(player.getUniqueId());
             }
         }
@@ -163,40 +173,59 @@ public class GameManager {
                     cancel();
                     return;
                 }
+
                 secondsInEpisode++;
                 totalGameSeconds++;
-                if (totalGameSeconds == 60) {
+
+                if (!noDamageCleared && totalGameSeconds >= 60) {
+                    noDamageCleared = true;
                     main.getNoDamagePlayers().clear();
                     Bukkit.broadcastMessage(ChatColor.RED + "[TensuraUHC] Les dégâts sont désormais ACTIFS !");
                 }
-                if (totalGameSeconds == main.GetPvpTime() && !pvpActive) {
+
+                if (!pvpActive && totalGameSeconds >= main.GetPvpTime()) {
                     pvpActive = true;
                     Bukkit.broadcastMessage(ChatColor.RED + "[TensuraUHC] Le PvP est désormais ACTIF !");
                 }
-                if (totalGameSeconds == main.GetFinalHealTime()) {
+
+                if (!finalHealDone && totalGameSeconds >= main.GetFinalHealTime()) {
+                    finalHealDone = true;
                     for (Player player : Bukkit.getOnlinePlayers()) {
                         player.setHealth(player.getMaxHealth());
                     }
                     Bukkit.broadcastMessage(ChatColor.GOLD + "[TensuraUHC] " + ChatColor.GREEN + "Final Heal ! Tous les joueurs ont été soignés !");
                 }
-                if (totalGameSeconds == main.GetRoleTime()) {
-                    // Distribution des rôles aux joueurs en jeu
+
+                if (!rolesDistributed && totalGameSeconds >= main.GetRoleTime()) {
+                    rolesDistributed = true;
                     main.getRoleManager().distributeRoles(activePlayers);
-                    SetRolesRevealed(true);
+                    setRolesRevealed(true);
                 }
-                // Déclenchement du Meetup et lancement de la bordure via BorderManager
-                if (totalGameSeconds == main.getMeetupTime() && !main.isMeetupActive()) {
+
+                if (!main.isMeetupActive() && totalGameSeconds >= main.getMeetupTime()) {
                     main.setMeetupActive(true);
                     Bukkit.broadcastMessage(ChatColor.GOLD + "[TensuraUHC] " + ChatColor.RED + "Le Meetup est actif !");
                     main.getBorderManager().startBorderShrink(main.getGameWorld());
                 }
+
                 if (secondsInEpisode >= main.getEpisodeLengthSeconds()) {
                     secondsInEpisode = 0;
                     currentEpisode++;
-                    Bukkit.broadcastMessage(ChatColor.GOLD + "================-================");
+                    Bukkit.broadcastMessage(ChatColor.GOLD + "=================================");
                     Bukkit.broadcastMessage(ChatColor.YELLOW + "   Début de l'Épisode " + currentEpisode);
                     Bukkit.broadcastMessage(ChatColor.GOLD + "=================================");
+                    for (Map.Entry<UUID, Role> entry : main.getRoleManager().getPlayerRoles().entrySet()) {
+                        UUID uuid = entry.getKey();
+                        Role role = entry.getValue();
+                        if (role == null) continue;
+
+                        Player pl = Bukkit.getPlayer(uuid);
+                        if (pl == null || !pl.isOnline() || pl.getGameMode() == GameMode.SPECTATOR) continue;
+
+                        role.onEpisodeEnd(pl);
+                    }
                 }
+
                 for (Player p : Bukkit.getOnlinePlayers()) {
                     main.getScoreboardManager().updateGameScoreboard(p);
                 }
@@ -206,18 +235,14 @@ public class GameManager {
     }
 
     public void stopGame(boolean finished) {
-        if (!finished) {
-            if (gameTask != null) {
-                gameTask.cancel();
-                gameTask = null;
-            }
-        }
+        cancelTask();
+        ClaymanRole.clearGlobalTarget();
+        LimuleRole.clearGlobalDeathLocations();
         for (Role role : main.getRoleManager().getRoles()) {
             Bukkit.getLogger().info(role.getName());
             role.reset(null);
         }
 
-        // Nettoie la vie et les effets de TOUS les joueurs connectés
         for (Player player : Bukkit.getOnlinePlayers()) {
             player.setMaxHealth(20.0);
             player.setHealth(20.0);
@@ -226,23 +251,35 @@ public class GameManager {
             }
         }
 
-        // Vide complètement les rôles assignés
         main.getRoleManager().getPlayerRoles().clear();
         main.getRoleManager().getcurrentPlayerRoles().clear();
+        activePlayers.clear();
 
         main.setGameStarted(false);
-        Bukkit.broadcastMessage(ChatColor.RED + "[TensuraUHC] La partie et tous les pouvoirs ont été réinitialisés.");
+        main.setMeetupActive(false);
+
+        if (!finished) {
+            Bukkit.broadcastMessage(ChatColor.RED + "[TensuraUHC] La partie et tous les pouvoirs ont été réinitialisés.");
+        }
     }
 
-    public void WinGame(Role.Camp finalCamp) {
-        if (gameTask != null) {
-            gameTask.cancel();
-            gameTask = null;
+    public void winGame(Role.Camp finalCamp) {
+        cancelTask();
+
+        Role solitaireRole = null;
+        if (finalCamp == Role.Camp.SOLITAIRE) {
+            for (UUID uuid : activePlayers) {
+                Player p = Bukkit.getPlayer(uuid);
+                if (p != null && p.isOnline() && p.getGameMode() != GameMode.SPECTATOR) {
+                    Role r = main.getRoleManager().getPlayerRole(uuid);
+                    if (r != null && r.getCamp() == Role.Camp.SOLITAIRE) {
+                        solitaireRole = r;
+                        break;
+                    }
+                }
+            }
         }
-        Role role = null;
-        for (UUID player : main.getGameManager().GetActivePlayers()) {
-            role = main.getRoleManager().getPlayerRole(player);
-        }
+
         Map<Role.Camp, String> messagesVictoire = new EnumMap<>(Role.Camp.class);
         messagesVictoire.put(Role.Camp.LIMULE, "de Limule et ses alliés !");
         messagesVictoire.put(Role.Camp.MONSTRES, "des Monstres !");
@@ -250,12 +287,22 @@ public class GameManager {
         messagesVictoire.put(Role.Camp.SHIZUE, "de Shizue et Limule !");
         messagesVictoire.put(Role.Camp.OCTAGRAMME, "de l'Octagramme !");
         messagesVictoire.put(Role.Camp.CLOWNS, "des Clowns !");
-        if (role != null) {
-            messagesVictoire.put(Role.Camp.SOLITAIRE, "de " + role.getName() + " !");
+        if (solitaireRole != null) {
+            messagesVictoire.put(Role.Camp.SOLITAIRE, "de " + solitaireRole.getName() + " !");
+        } else {
+            messagesVictoire.put(Role.Camp.SOLITAIRE, "en solitaire !");
         }
+
         String message = main.getRoleManager().getCampMessage(finalCamp, messagesVictoire);
-        Bukkit.broadcastMessage(ChatColor.GOLD + "[TensuraUHC]" + ChatColor.GREEN +" Victoire " + message);
+        Bukkit.broadcastMessage(ChatColor.GOLD + "[TensuraUHC] " + ChatColor.GREEN + "Victoire " + message);
         stopGame(true);
+    }
+
+    private void cancelTask() {
+        if (gameTask != null) {
+            gameTask.cancel();
+            gameTask = null;
+        }
     }
 
     public int getCurrentEpisode() { return currentEpisode; }

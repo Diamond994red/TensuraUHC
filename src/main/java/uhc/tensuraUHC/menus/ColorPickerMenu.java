@@ -7,9 +7,11 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.scoreboard.NameTagVisibility;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import uhc.tensuraUHC.TensuraUHC;
+import uhc.tensuraUHC.powers.SoeiInvisiblePower;
 
 import java.util.List;
 
@@ -62,8 +64,16 @@ public class ColorPickerMenu implements MenuHandler {
                 team = personalBoard.registerNewTeam(teamName);
             }
             team.setCanSeeFriendlyInvisibles(false);
-            team.addEntry(target.getName());
+            team.addEntry(name);
             team.setPrefix(color != null ? color.toString() : "");
+
+            // Si la cible est actuellement invisible (sans armure), on cache son nametag en jeu
+            // tout en gardant la couleur dans le TAB via le prefix.
+            if (SoeiInvisiblePower.isCurrentlyInvisible(target.getUniqueId())) {
+                team.setNameTagVisibility(NameTagVisibility.NEVER);
+            } else {
+                team.setNameTagVisibility(NameTagVisibility.ALWAYS);
+            }
         }
 
         player.playSound(player.getLocation(), Sound.LEVEL_UP, 1.0f, 1.5f);

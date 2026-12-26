@@ -116,13 +116,8 @@ public class ItemRestrictionListener implements Listener {
         if (event.getItem().getType() == Material.GOLDEN_APPLE && event.getItem().getDurability() == 0) {
             Player player = event.getPlayer();
 
-            boolean eligible = false;
             boolean hasArmor = false;
-            for (Player pl : SoeiInvisiblePower.getPlayers()) {
-                if (pl == player) {
-                    eligible = true;
-                }
-            }
+            boolean eligible = SoeiInvisiblePower.getActivePlayers().contains(player.getUniqueId());
             for (ItemStack armorPiece : player.getEquipment().getArmorContents()) {
                 if (armorPiece != null && armorPiece.getType() != Material.AIR) {
                     hasArmor = true;

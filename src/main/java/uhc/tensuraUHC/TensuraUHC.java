@@ -340,7 +340,7 @@ public class TensuraUHC extends JavaPlugin {
     public void setDayPercent(int percent) { this.dayPercent = percent; }
     public boolean isDay() {
         if (dayNightCycleSeconds <= 0) return true;
-        int currentCycleTime = getGameManager().GetTotalGameSeconds() % dayNightCycleSeconds;
+        int currentCycleTime = getGameManager().getTotalGameSeconds() % dayNightCycleSeconds;
         int dayDurationSeconds = (dayNightCycleSeconds * dayPercent) / 100;
         return currentCycleTime < dayDurationSeconds;
     }

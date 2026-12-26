@@ -18,16 +18,21 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import uhc.tensuraUHC.TensuraUHC;
 import uhc.tensuraUHC.roles.Role;
-import uhc.tensuraUHC.roles.list.SoloCamp.ShizuRole;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class LimuleRole extends Role {
 
-    private int chosenPact = -1;
-    private int predatorUses = 0;
-    private long lastPredatorTime = 0;
-    private final Map<Location, Long> deathLocations = new HashMap<>();
+    // État isolé par joueur pour supporter plusieurs Limule dans une même partie
+    private final Map<UUID, Integer> chosenPacts = new HashMap<>();
+    private final Map<UUID, Integer> predatorUsesMap = new HashMap<>();
+    private final Map<UUID, Long> lastPredatorTimes = new HashMap<>();
+    private final Map<UUID, Boolean> absorbingMap = new HashMap<>();
+
+    // Lieux de mort globaux partagés entre tous les Limule
+    private static final Map<Location, Long> deathLocations = new ConcurrentHashMap<>();
+    private static final Set<Location> claimedDeathLocations = ConcurrentHashMap.newKeySet();
 
     public LimuleRole(TensuraUHC main) {
         super(main, "Limule", Camp.MONSTRES,
@@ -44,7 +49,8 @@ public class LimuleRole extends Role {
 
     @Override
     public void giveRole(Player player) {
-        reset(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        reset(uuid);
         getItemsToGive().clear();
 
         // 1. Création de l'item Prédateur
@@ -71,6 +77,11 @@ public class LimuleRole extends Role {
         }
         addItem(pact);
 
+        chosenPacts.put(uuid, -1);
+        predatorUsesMap.put(uuid, 0);
+        lastPredatorTimes.put(uuid, 0L);
+        absorbingMap.put(uuid, false);
+
         super.giveRole(player);
 
         // Lancement des boucles de jeu
@@ -79,22 +90,30 @@ public class LimuleRole extends Role {
         startDeathProximityCheck(player);
     }
 
+    @Override
+    public void onEpisodeEnd(Player player) {
+
+    }
+
     // ==========================================
     // SELECTION DES PACTES & GUI
     // ==========================================
-    private void startDeathProximityCheck(Player player) {
+    private void startDeathProximityCheck(Player initialPlayer) {
+        UUID uuid = initialPlayer.getUniqueId();
         BukkitTask actionbarTask = new BukkitRunnable() {
             @Override
             public void run() {
-                if (!player.isOnline()) return;
-                if (main.getRoleManager().getPlayerRole(player.getUniqueId()) != LimuleRole.this) {
+                if (!main.getRoleManager().hasRole(uuid, LimuleRole.this)) {
                     cancel();
                     return;
                 }
-                boolean nearDeathLocation = false;
+                Player player = Bukkit.getPlayer(uuid);
+                if (player == null || !player.isOnline()) return;
 
+                boolean nearDeathLocation = false;
                 for (Location loc : deathLocations.keySet()) {
-                    if (loc.getWorld().equals(player.getWorld()) && loc.distance(player.getLocation()) <= 10.0) {
+                    if (claimedDeathLocations.contains(loc)) continue;
+                    if (loc.getWorld().equals(player.getWorld()) && loc.distanceSquared(player.getLocation()) <= 10.0 * 10.0) {
                         nearDeathLocation = true;
                         break;
                     }
@@ -105,11 +124,13 @@ public class LimuleRole extends Role {
                 }
             }
         }.runTaskTimer(main, 0L, 10L);
-        addTask(player.getUniqueId(), "predator",actionbarTask);
+        addTask(uuid, "predator", actionbarTask);
     }
 
     public void openPactGUI(Player player) {
+        int chosenPact = chosenPacts.getOrDefault(player.getUniqueId(), -1);
         if (chosenPact != -1) return;
+
         Inventory gui = Bukkit.createInventory(null, 9, ChatColor.DARK_PURPLE + "Choix du Pacte");
 
         gui.setItem(1, createPactItem(Material.DRAGON_EGG, "Pacte 1 : Alliance avec Veldra", "Victoire : Limule & Veldra"));
@@ -131,18 +152,21 @@ public class LimuleRole extends Role {
         return item;
     }
 
-    private void startPactChoiceTimer(Player player) {
+    private void startPactChoiceTimer(Player initialPlayer) {
+        UUID uuid = initialPlayer.getUniqueId();
         BukkitTask pactTimer = new BukkitRunnable() {
             int remaining = 300;
 
             @Override
             public void run() {
-                if (main.getRoleManager().getPlayerRole(player.getUniqueId()) != LimuleRole.this) {
+                if (!main.getRoleManager().hasRole(uuid, LimuleRole.this)) {
                     cancel();
                     return;
                 }
-                if (!player.isOnline()) return;
-                if (chosenPact != -1) {
+                Player player = Bukkit.getPlayer(uuid);
+                if (player == null || !player.isOnline()) return;
+
+                if (chosenPacts.getOrDefault(uuid, -1) != -1) {
                     cancel();
                     return;
                 }
@@ -158,11 +182,12 @@ public class LimuleRole extends Role {
                 remaining--;
             }
         }.runTaskTimer(main, 0L, 20L);
-        addTask(player.getUniqueId(), "pact",pactTimer);
+        addTask(uuid, "pact", pactTimer);
     }
 
     public void selectPact(Player player, int pactNumber) {
-        this.chosenPact = pactNumber;
+        UUID uuid = player.getUniqueId();
+        chosenPacts.put(uuid, pactNumber);
         player.sendMessage(ChatColor.GREEN + "Vous avez choisi le Pacte " + pactNumber + " !");
 
         if (pactNumber != 4) {
@@ -171,21 +196,24 @@ public class LimuleRole extends Role {
         }
     }
 
-    private void startRevealTimer(Player player) {
+    private void startRevealTimer(Player initialPlayer) {
+        UUID uuid = initialPlayer.getUniqueId();
         BukkitTask revealTimer = new BukkitRunnable() {
             @Override
             public void run() {
-                if (main.getRoleManager().getPlayerRole(player.getUniqueId()) != LimuleRole.this) {
+                if (!main.getRoleManager().hasRole(uuid, LimuleRole.this)) {
                     cancel();
                     return;
                 }
-                if (!player.isOnline()) return;
+                Player player = Bukkit.getPlayer(uuid);
+                if (player == null || !player.isOnline()) return;
+
                 if (new Random().nextInt(100) < 5) {
                     Bukkit.broadcastMessage(ChatColor.RED + "[Alerte] Limule Tempest a été repéré en position X: " + player.getLocation().getBlockX());
                 }
             }
         }.runTaskTimer(main, 12000L, 12000L);
-        addTask(player.getUniqueId(), "reveal",revealTimer);
+        addTask(uuid, "reveal", revealTimer);
     }
 
     // ==========================================
@@ -195,7 +223,6 @@ public class LimuleRole extends Role {
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
-
         deathLocations.put(victim.getLocation(), System.currentTimeMillis());
 
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -214,7 +241,8 @@ public class LimuleRole extends Role {
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
         Player player = event.getPlayer();
-        if (!main.getRoleManager().hasRole(player.getUniqueId(), this)) return;
+        UUID uuid = player.getUniqueId();
+        if (!main.getRoleManager().hasRole(uuid, this)) return;
 
         ItemStack item = event.getItem();
         if (item == null || !item.hasItemMeta()) return;
@@ -225,26 +253,29 @@ public class LimuleRole extends Role {
         if (item.getType() == Material.NETHER_STAR && displayName.equals(ChatColor.RED + "Prédateur")) {
             event.setCancelled(true);
 
-            // Empêche de relancer si une absorption est déjà en cours
-            if (isAbsorbing) {
+            if (absorbingMap.getOrDefault(uuid, false)) {
                 player.sendMessage(ChatColor.RED + "Vous êtes déjà en train d'absorber une cible !");
                 return;
             }
 
-            if (System.currentTimeMillis() - lastPredatorTime < 60000) { // 1 minute
+            long lastTime = lastPredatorTimes.getOrDefault(uuid, 0L);
+            if (System.currentTimeMillis() - lastTime < 60000L) {
                 player.sendMessage(ChatColor.RED + "Prédateur est en rechargement.");
                 return;
             }
 
+            int chosenPact = chosenPacts.getOrDefault(uuid, -1);
             int maxUses = (chosenPact == 4) ? 3 : (chosenPact == 3) ? 4 : 5;
-            if (predatorUses >= maxUses) {
+            int uses = predatorUsesMap.getOrDefault(uuid, 0);
+            if (uses >= maxUses) {
                 player.sendMessage(ChatColor.RED + "Vous avez atteint la limite d'utilisations de Prédateur.");
                 return;
             }
 
             for (Map.Entry<Location, Long> entry : deathLocations.entrySet()) {
                 Location loc = entry.getKey();
-                if (loc.getWorld().equals(player.getWorld()) && loc.distance(player.getLocation()) <= 5) {
+                if (claimedDeathLocations.contains(loc)) continue;
+                if (loc.getWorld().equals(player.getWorld()) && loc.distanceSquared(player.getLocation()) <= 5.0 * 5.0) {
                     startPredatorAbsorption(player, loc);
                     break;
                 }
@@ -257,49 +288,61 @@ public class LimuleRole extends Role {
         }
     }
 
-    private boolean isAbsorbing = false;
+    private void startPredatorAbsorption(Player initialPlayer, Location deathLoc) {
+        if (!claimedDeathLocations.add(deathLoc)) {
+            initialPlayer.sendMessage(ChatColor.RED + "Un autre Limule est déjà en train d'absorber ce corps !");
+            return;
+        }
 
-    // 2. Remplace la méthode startPredatorAbsorption :
-    private void startPredatorAbsorption(Player player, Location deathLoc) {
-        this.isAbsorbing = true;
-        player.sendMessage(ChatColor.GREEN + "Absorption en cours... Ne bougez pas pendant 20 secondes !");
+        UUID uuid = initialPlayer.getUniqueId();
+        absorbingMap.put(uuid, true);
+        initialPlayer.sendMessage(ChatColor.GREEN + "Absorption en cours... Ne bougez pas pendant 20 secondes !");
 
         BukkitTask absorptionTask = new BukkitRunnable() {
             int timer = 20;
-            final Location startLoc = player.getLocation().clone();
+            final Location startLoc = initialPlayer.getLocation().clone();
 
             @Override
             public void run() {
-                // Vérification si le joueur a bougé
-                if (!player.isOnline() || player.getLocation().distance(startLoc) > 0.5) {
+                Player player = Bukkit.getPlayer(uuid);
+                if (player == null || !player.isOnline() || !main.getRoleManager().hasRole(uuid, LimuleRole.this)) {
+                    claimedDeathLocations.remove(deathLoc);
+                    absorbingMap.put(uuid, false);
+                    cancel();
+                    return;
+                }
+
+                if (player.getLocation().distanceSquared(startLoc) > 0.5 * 0.5) {
                     player.sendMessage(ChatColor.RED + "Absorption annulée : vous avez bougé !");
-                    isAbsorbing = false;
+                    claimedDeathLocations.remove(deathLoc);
+                    absorbingMap.put(uuid, false);
                     cancel();
                     return;
                 }
 
                 if (timer <= 0) {
-                    predatorUses++;
+                    int uses = predatorUsesMap.getOrDefault(uuid, 0) + 1;
+                    predatorUsesMap.put(uuid, uses);
                     deathLocations.remove(deathLoc);
-                    applyPredatorBuffs(player);
+                    claimedDeathLocations.remove(deathLoc);
+                    applyPredatorBuffs(player, uses);
 
                     player.sendMessage(ChatColor.GOLD + "[Prédateur] " + ChatColor.GREEN + "Compétence réussie.");
-                    lastPredatorTime = System.currentTimeMillis(); // Cooldown appliqué dès le début !
-                    isAbsorbing = false;
+                    lastPredatorTimes.put(uuid, System.currentTimeMillis());
+                    absorbingMap.put(uuid, false);
                     cancel();
                     return;
                 }
                 timer--;
             }
         }.runTaskTimer(main, 0L, 20L);
-        addTask(player.getUniqueId(), "predatorAbso",absorptionTask);
+        addTask(uuid, "predatorAbso", absorptionTask);
     }
 
-    private void applyPredatorBuffs(Player player) {
-        // Vider la liste avant de réappliquer pour éviter d'empiler des doublons
+    private void applyPredatorBuffs(Player player, int uses) {
         getPassiveEffects().clear();
 
-        switch (predatorUses) {
+        switch (uses) {
             case 1:
                 addPassiveEffect(PotionEffectType.SPEED, 0);
                 break;
@@ -333,22 +376,25 @@ public class LimuleRole extends Role {
     // BOOSTS DE PROXIMITÉ & GUI LISTENER
     // ==========================================
 
-    private void startProximityCheck(Player player) {
+    private void startProximityCheck(Player initialPlayer) {
+        UUID uuid = initialPlayer.getUniqueId();
         BukkitTask proximityTask = new BukkitRunnable() {
             @Override
             public void run() {
-                if (!player.isOnline()) return;
-                if (main.getRoleManager().getPlayerRole(player.getUniqueId()) != LimuleRole.this) {
+                if (!main.getRoleManager().hasRole(uuid, LimuleRole.this)) {
                     cancel();
                     return;
                 }
-                if (!player.isOnline()) return;
+                Player player = Bukkit.getPlayer(uuid);
+                if (player == null || !player.isOnline()) return;
+
+                int chosenPact = chosenPacts.getOrDefault(uuid, -1);
                 boolean boostSpeed = false;
                 boolean boostResist = false;
                 boolean boostForce = false;
 
                 for (Player nearby : player.getWorld().getPlayers()) {
-                    if (nearby.equals(player) || nearby.getLocation().distance(player.getLocation()) > 15) continue;
+                    if (nearby.equals(player) || nearby.getLocation().distanceSquared(player.getLocation()) > 15.0 * 15.0) continue;
 
                     Role nearbyRole = main.getRoleManager().getPlayerRole(nearby.getUniqueId());
                     if (nearbyRole == null) continue;
@@ -371,7 +417,7 @@ public class LimuleRole extends Role {
                 applyProximityEffect(player, PotionEffectType.INCREASE_DAMAGE, boostForce);
             }
         }.runTaskTimer(main, 0L, 40L);
-        addTask(player.getUniqueId(), "proxiboost",proximityTask);
+        addTask(uuid, "proxiboost", proximityTask);
     }
 
     private void applyProximityEffect(Player player, PotionEffectType type, boolean apply) {
@@ -387,27 +433,25 @@ public class LimuleRole extends Role {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player)) return;
         Player player = (Player) event.getWhoClicked();
+        UUID uuid = player.getUniqueId();
+
+        if (!main.getRoleManager().hasRole(uuid, this)) return;
 
         ItemStack currentItem = event.getCurrentItem();
         if (currentItem == null || !currentItem.hasItemMeta()) return;
 
-        Role role = main.getRoleManager().getPlayerRole(player.getUniqueId());
-        if (!(role instanceof LimuleRole)) return;
-
-        LimuleRole limuleRole = (LimuleRole) role;
-
         switch (event.getSlot()) {
             case 1:
-                limuleRole.selectPact(player, 1);
+                selectPact(player, 1);
                 break;
             case 3:
-                limuleRole.selectPact(player, 2);
+                selectPact(player, 2);
                 break;
             case 5:
-                limuleRole.selectPact(player, 3);
+                selectPact(player, 3);
                 break;
             case 7:
-                limuleRole.selectPact(player, 4);
+                selectPact(player, 4);
                 break;
             default:
                 return;
@@ -420,23 +464,26 @@ public class LimuleRole extends Role {
     public void reset(UUID pl) {
         Player player = Bukkit.getPlayer(pl);
         super.reset(pl);
-        // 2. Réinitialisation des variables de rôle
-        chosenPact = -1;
-        predatorUses = 0;
-        lastPredatorTime = 0;
-        deathLocations.clear();
 
-        // 3. Nettoyage des effets passifs dynamiques ajoutés
+        chosenPacts.remove(pl);
+        predatorUsesMap.remove(pl);
+        lastPredatorTimes.remove(pl);
+        absorbingMap.remove(pl);
+
         if (player != null && player.isOnline()) {
             for (PotionEffect effect : getPassiveEffects()) {
                 player.removePotionEffect(effect.getType());
             }
         }
         getPassiveEffects().clear();
-        this.isAbsorbing = false;
+    }
+
+    public static void clearGlobalDeathLocations() {
+        deathLocations.clear();
+        claimedDeathLocations.clear();
     }
 
     public void addTestDeathLocation(Location location) {
-        this.deathLocations.put(location, System.currentTimeMillis());
+        deathLocations.put(location, System.currentTimeMillis());
     }
 }
